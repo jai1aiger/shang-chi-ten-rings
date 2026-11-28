@@ -1,0 +1,55 @@
+{
+  "timestamp": 1795854653015,
+  "warnings": [],
+  "defenseDome": {
+    "spinSpeed": 10,
+    "domeRadius": 1.48,
+    "ringYBase": 0.85,
+    "ringYAmp": 0.55,
+    "scale": 0.88
+  },
+  "godDust": {
+    "speedBase": 14,
+    "speedStep": 5,
+    "radiusBase": 1.55,
+    "radiusStep": 0.24,
+    "ringSpinSpeed": 22,
+    "scale": 0.85
+  },
+  "godHalo": {
+    "yHeight": 0.94,
+    "zOffset": -0.44,
+    "angleSpeed": 2.2,
+    "haloRadius": 0.86,
+    "selfSpinSpeed": 4,
+    "scale": 0.68
+  },
+  "barrageCage": {
+    "startRadius": 1.34,
+    "endRadius": 0.52
+  },
+  "launchedRing": {
+    "barrageSpinRate": 42,
+    "attackSpinRate": 34,
+    "barrageOrbitRadius": 0.28,
+    "barrageDepthStep": 0.14,
+    "barrageScale": 0.95,
+    "windScale": 1.3,
+    "attackScale": 1.1
+  },
+  "forearmLayer": {
+    "rightArmOffsetX": -1,
+    "leftArmOffsetX": 1,
+    "forearmY": 6.8,
+    "scale": 0.95
+  },
+  "particlesAndStats": {
+    "darkDustColor": "#282D36",
+    "glowDustColor": "#3BE8FF",
+    "barrageEnergyColor": "#5CF2FF",
+    "longRangeTrueDamage": 4,
+    "closePunchDamage": 11,
+    "densityBonusPerBlock": 3,
+    "finalBarrageDamage": 2000
+  }
+}
