@@ -62,6 +62,7 @@ for (const texFile of fs.readdirSync(path.join(ASSETS_DIR, 'textures', 'item')))
 
 // Provide null stub for static texture without .mcmeta
 fs.writeFileSync(path.join(apiDir, 'mcmeta', 'shang_chi_ring.png.mcmeta'), 'null\n');
+fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '');
 
 for (const [fileId, meta] of Object.entries(EDITABLE_FILES)) {
   const content = fs.readFileSync(meta.path, 'utf8');

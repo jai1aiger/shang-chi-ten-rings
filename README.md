@@ -8,7 +8,8 @@
 Equip **5 ancient rings in Hotbar Slot 1** and **5 rings in your Offhand (Totem Slot)** to awaken all five Ten Rings abilities with custom Blockbench 3D ring models, animated cyan glyph textures, forearm layers, and full multiplayer synchronization.
 
 > **Interactive Live 3D Studio (Safe Browser Sandbox):**
-> This repository includes a Three.js **Live Code & 3D Parameters Studio** (`live-preview/`, configured for Vercel via `vercel.json`). Any code or slider edits made in the public web studio run strictly inside your browser sandbox (`SANDBOX LIVE`) and **never modify the original mod or compiled `.jar`**.
+> - **Live Web App:** https://jai1aiger.github.io/shang-chi-ten-rings/
+> - This repository includes a Three.js **Live Code & 3D Parameters Studio** (`live-preview/`, deployed to GitHub Pages and Vercel-ready via `vercel.json`). Any code or slider edits made in the public web studio run strictly inside your browser sandbox (`SANDBOX LIVE`) and **never modify the original mod or compiled `.jar`**.
 
 ---
 
@@ -56,8 +57,9 @@ All Ten Rings abilities unlock **only** when:
 
 ## Live 3D Studio & Parameter Preview (`live-preview/`)
 
-### Hosted Live View (Vercel — Browser Sandbox)
-Deploy directly to Vercel using the included [`vercel.json`](./vercel.json) (or click below):
+### Hosted Live View (Direct Link + Vercel)
+- **Live Deployed Studio (GitHub Pages):** https://jai1aiger.github.io/shang-chi-ten-rings/
+- **Vercel One-Click Deploy:** Deploy directly to Vercel using [`vercel.json`](./vercel.json):
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/jai1aiger/shang-chi-ten-rings)
 

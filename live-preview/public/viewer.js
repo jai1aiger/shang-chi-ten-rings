@@ -185,8 +185,8 @@ async function loadTextureSlot(slotKey) {
   const fileName = TEXTURE_FILE_MAP[slotKey];
   const bust = Date.now();
   const [img, mcmeta] = await Promise.all([
-    loadImage(`/api/texture/${fileName}?t=${bust}`),
-    fetch(`/api/mcmeta/${fileName}.mcmeta?t=${bust}`, { cache: 'no-store' })
+    loadImage(`./api/texture/${fileName}?t=${bust}`),
+    fetch(`./api/mcmeta/${fileName}.mcmeta?t=${bust}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null),
   ]);
@@ -803,7 +803,7 @@ function handleParamEdit(key, val) {
     setTimeout(async () => {
       paramWriteTimers.delete(key);
       try {
-        const res = await fetch('/api/update-param', {
+        const res = await fetch('./api/update-param', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key, value: val }),
@@ -824,10 +824,10 @@ function handleParamEdit(key, val) {
 
 async function fetchSourcePayload(fileId) {
   if (isSandboxMode) {
-    const res = await fetch(`/api/source/${encodeURIComponent(fileId)}.json`, { cache: 'no-store' });
+    const res = await fetch(`./api/source/${encodeURIComponent(fileId)}.json`, { cache: 'no-store' });
     return res.json();
   }
-  const res = await fetch(`/api/source?file=${encodeURIComponent(fileId)}&t=${Date.now()}`, { cache: 'no-store' });
+  const res = await fetch(`./api/source?file=${encodeURIComponent(fileId)}&t=${Date.now()}`, { cache: 'no-store' });
   return res.json();
 }
 
@@ -879,7 +879,7 @@ async function saveEditorChange() {
   }
 
   try {
-    const res = await fetch(`/api/source?file=${encodeURIComponent(fileId)}`, {
+    const res = await fetch(`./api/source?file=${encodeURIComponent(fileId)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content }),
@@ -907,10 +907,10 @@ async function saveEditorChange() {
 async function fetchModelsAndParams() {
   const bust = Date.now();
   const [single, right, left, params] = await Promise.all([
-    fetch(`/api/model/ten_ring_single.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
-    fetch(`/api/model/ten_rings_right.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
-    fetch(`/api/model/ten_rings_left.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
-    fetch(`/api/live-params.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
+    fetch(`./api/model/ten_ring_single.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
+    fetch(`./api/model/ten_rings_right.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
+    fetch(`./api/model/ten_rings_left.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
+    fetch(`./api/live-params.json?t=${bust}`, { cache: 'no-store' }).then((r) => r.json()),
   ]);
   modelCache.set('ten_ring_single', single);
   modelCache.set('ten_rings_right', right);
@@ -923,7 +923,7 @@ async function fetchModelsAndParams() {
 
 async function detectServerMode() {
   try {
-    const res = await fetch('/api/mode', { cache: 'no-store' });
+    const res = await fetch('./api/mode', { cache: 'no-store' });
     if (!res.ok) return false;
     const data = await res.json();
     return data && data.mode === 'local-2way';
@@ -977,7 +977,7 @@ async function init() {
   resetCameraForMode(currentMode);
 
   if (!isSandboxMode) {
-    const evt = new EventSource('/api/events');
+    const evt = new EventSource('./api/events');
     evt.addEventListener('connected', () => {
       connBadge.style.color = '#34d399';
       connText.textContent = 'LIVE';
@@ -996,7 +996,7 @@ async function init() {
         } else if (data.kind === 'model') {
           await fetchModelsAndParams();
         } else if (data.kind === 'java') {
-          liveParams = await fetch(`/api/live-params.json?t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.json());
+          liveParams = await fetch(`./api/live-params.json?t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.json());
           syncParamControlsFromLive();
         }
         const shortName = data.file.split('/').pop();
