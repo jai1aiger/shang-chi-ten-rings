@@ -6,13 +6,16 @@ import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.EquipmentSlotGroup;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 
 public final class ModItems {
     public static final ResourceKey<Item> TEN_RINGS_RIGHT_KEY = ResourceKey.create(
@@ -31,7 +34,13 @@ public final class ModItems {
                     .setId(TEN_RINGS_RIGHT_KEY)
                     .stacksTo(1)
                     .fireResistant()
-                    .rarity(Rarity.EPIC))
+                    .rarity(Rarity.EPIC)
+                    // Exact Sword attack speed (4.0 - 2.4 = 1.6 attacks/s = 12.5t cooldown)
+                    .attributes(ItemAttributeModifiers.builder()
+                            .add(Attributes.ATTACK_SPEED,
+                                    new AttributeModifier(ShangChiTenRingsMod.id("sword_cooldown_speed"), -2.4D, AttributeModifier.Operation.ADD_VALUE),
+                                    EquipmentSlotGroup.MAINHAND)
+                            .build()))
     );
 
     public static final Item TEN_RINGS_LEFT = Registry.register(
@@ -69,13 +78,7 @@ public final class ModItems {
         return isTenRingsItem(slot1) && isTenRingsItem(offhand);
     }
 
-    /**
-     * Checks whether player currently has Hotbar Slot 1 selected while holding a 5-ring stack.
-     */
     public static boolean isSelectingSlot1Rings(Player player) {
-        if (player == null) {
-            return false;
-        }
-        return player.getInventory().getSelectedSlot() == 0 && isTenRingsItem(player.getMainHandItem());
+        return player != null && player.getInventory().getSelectedSlot() == 0 && isTenRingsItem(player.getMainHandItem());
     }
 }

@@ -1,8 +1,1 @@
-{
-  "item.shang_chi_ten_rings.ten_rings_right": "Shang-Chi Five Rings (Main Arm - Slot 1)",
-  "item.shang_chi_ten_rings.ten_rings_left": "Shang-Chi Five Rings (Off-Arm - Totem Slot)",
-  "entity.shang_chi_ten_rings.launched_ring": "Shang-Chi Mystical Ring",
-  "key.category.shang_chi_ten_rings.controls": "Shang-Chi Ten Rings",
-  "key.shang_chi_ten_rings.final_barrage": "Final Barrage (God Mode Ctrl)",
-  "subtitles.shang_chi_ten_rings.ring_chime": "Ten Rings resonate"
-}
+{"item.shang_chi_ten_rings.ten_rings_right":"Shang-Chi Five Rings (Main Arm - Slot 1)","item.shang_chi_ten_rings.ten_rings_left":"Shang-Chi Five Rings (Off-Arm - Totem Slot)","entity.shang_chi_ten_rings.launched_ring":"Shang-Chi Mystical Ring","entity.shang_chi_ten_rings.platform_ring":"Shang-Chi Step Ring","key.category.shang_chi_ten_rings.controls":"Shang-Chi Ten Rings","key.shang_chi_ten_rings.final_barrage":"Final Barrage (God Mode Ctrl)","subtitles.shang_chi_ten_rings.ring_chime":"Ten Rings resonate"}

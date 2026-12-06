@@ -50,29 +50,41 @@ public abstract class HumanoidModelMixin<T extends HumanoidRenderState> {
 
         float stanceAge = access.shang_chi_ten_rings$getStanceAgeTicks();
         if (stanceAge >= 0.0F) {
-            applyCombatPunchStance(stanceAge);
+            applyCombatPunchStance(stanceAge, access.shang_chi_ten_rings$isStanceLeftHand());
         }
     }
 
     @Unique
-    private void applyCombatPunchStance(float t) {
-        // One foot forward, one back + lead aiming arm + forceful punching arm
+    private void applyCombatPunchStance(float t, boolean leftPunch) {
         float punchProgress = Mth.clamp(t / 5.0F, 0.0F, 1.0F);
         float retract = Mth.clamp((t - 6.0F) / 6.0F, 0.0F, 1.0F);
         float armPunch = t <= 6.0F
                 ? Mth.lerp(easeOutCubic(punchProgress), -0.35F, -1.62F)
                 : Mth.lerp(easeOutCubic(retract), -1.62F, -0.45F);
 
-        this.leftArm.xRot = -1.48F;
-        this.leftArm.yRot = 0.16F;
-        this.leftArm.zRot = -0.08F;
+        if (leftPunch) {
+            this.rightArm.xRot = -1.48F;
+            this.rightArm.yRot = -0.16F;
+            this.rightArm.zRot = 0.08F;
 
-        this.rightArm.xRot = armPunch;
-        this.rightArm.yRot = -0.14F;
-        this.rightArm.zRot = 0.08F;
+            this.leftArm.xRot = armPunch;
+            this.leftArm.yRot = 0.14F;
+            this.leftArm.zRot = -0.08F;
 
-        this.leftLeg.xRot = -0.38F;
-        this.rightLeg.xRot = 0.42F;
+            this.rightLeg.xRot = -0.38F;
+            this.leftLeg.xRot = 0.42F;
+        } else {
+            this.leftArm.xRot = -1.48F;
+            this.leftArm.yRot = 0.16F;
+            this.leftArm.zRot = -0.08F;
+
+            this.rightArm.xRot = armPunch;
+            this.rightArm.yRot = -0.14F;
+            this.rightArm.zRot = 0.08F;
+
+            this.leftLeg.xRot = -0.38F;
+            this.rightLeg.xRot = 0.42F;
+        }
         this.leftLeg.zRot = -0.08F;
         this.rightLeg.zRot = 0.08F;
     }

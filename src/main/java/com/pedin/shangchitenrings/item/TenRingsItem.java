@@ -29,7 +29,6 @@ public class TenRingsItem extends Item {
 
     @Override
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
-        // Ability 4C: Slot 1 Totem-style air launch during God Mode (using Slot 1 directly, NOT Slot 4)
         if (hand == InteractionHand.MAIN_HAND
                 && ModItems.hasAwakenedTenRings(player)
                 && ModItems.isSelectingSlot1Rings(player)) {
@@ -58,10 +57,12 @@ public class TenRingsItem extends Item {
             tooltip.accept(Component.literal("§b[5 Rings] §fPlace in §eOffhand / Totem Slot"));
         }
         tooltip.accept(Component.literal("§3Unlocks full §b10/10 Mastery §3only when worn on BOTH hands:"));
-        tooltip.accept(Component.literal("§8• §bDefense (<6♥): §7Auto half-circle barrier + Regen + Cleanse"));
-        tooltip.accept(Component.literal("§8• §bLong-Range (L-Click): §7Launches piercing ring, returns to hand"));
-        tooltip.accept(Component.literal("§8• §bClose Combat: §7Max Netherite Sword parity punches"));
-        tooltip.accept(Component.literal("§8• §bGod Mode (L+R Click): §710s Dust Slam → 6m Halo | Slot-1 Use: Silent Leap + Density VI"));
-        tooltip.accept(Component.literal("§8• §bFinal Barrage (Ctrl in God Mode): §71000♥ ring obliteration"));
+        tooltip.accept(Component.literal("§8• §bDefense (<6♥): §7Half-circle barrier + Resistance + Regen + 2x Damage Reflect"));
+        tooltip.accept(Component.literal("§8• §bSlot 1 Punch (≤3m): §7Right/Left alternating (+1 dmg/ring), Sword speed"));
+        tooltip.accept(Component.literal("§8• §bSlot 1 Throw (>3m): §7Rapid vertical rings (1s return each, armor-piercing)"));
+        tooltip.accept(Component.literal("§8• §bSlot 1 God Mode (L+R): §710s Dust/Axis → 6m Halo | Slot-1 Use: Silent Leap | Ctrl: 1000♥"));
+        tooltip.accept(Component.literal("§8• §bSlot 3 Air-Walk (≥5m drop): §7R-Click solid stepping rings (Slot 1 recalls)"));
+        tooltip.accept(Component.literal("§8• §bSlot 4 Right-Click (≤50m): §71st attaches rings (5m/ring); 2nd pulls you toward target in Spider-Man arc"));
+        tooltip.accept(Component.literal("§8• §bSlot 4 Left-Click (≤50m): §71st attaches 1 free-will ring on mob/player; 2nd yanks target to you"));
     }
 }

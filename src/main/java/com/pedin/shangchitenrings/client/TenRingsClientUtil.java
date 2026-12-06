@@ -14,8 +14,8 @@ import net.minecraft.world.phys.Vec3;
 
 public final class TenRingsClientUtil {
     private static ItemStack singleRingStack;
-    private static ItemStack rightForearmStack;
-    private static ItemStack leftForearmStack;
+    private static final ItemStack[] RIGHT_FOREARM_STACKS = new ItemStack[6];
+    private static final ItemStack[] LEFT_FOREARM_STACKS = new ItemStack[6];
 
     private TenRingsClientUtil() {}
 
@@ -28,22 +28,26 @@ public final class TenRingsClientUtil {
         return singleRingStack;
     }
 
-    public static ItemStack getRightForearmStack() {
-        if (rightForearmStack == null) {
+    public static ItemStack getRightForearmStack(int count) {
+        int c = Math.max(1, Math.min(5, count));
+        if (RIGHT_FOREARM_STACKS[c] == null) {
             ItemStack stack = new ItemStack(ModItems.TEN_RINGS_RIGHT);
-            stack.set(DataComponents.ITEM_MODEL, ShangChiTenRingsMod.id("ten_rings_right"));
-            rightForearmStack = stack;
+            String modelName = (c == 5) ? "ten_rings_right" : ("ten_rings_right_" + c);
+            stack.set(DataComponents.ITEM_MODEL, ShangChiTenRingsMod.id(modelName));
+            RIGHT_FOREARM_STACKS[c] = stack;
         }
-        return rightForearmStack;
+        return RIGHT_FOREARM_STACKS[c];
     }
 
-    public static ItemStack getLeftForearmStack() {
-        if (leftForearmStack == null) {
+    public static ItemStack getLeftForearmStack(int count) {
+        int c = Math.max(1, Math.min(5, count));
+        if (LEFT_FOREARM_STACKS[c] == null) {
             ItemStack stack = new ItemStack(ModItems.TEN_RINGS_LEFT);
-            stack.set(DataComponents.ITEM_MODEL, ShangChiTenRingsMod.id("ten_rings_left"));
-            leftForearmStack = stack;
+            String modelName = (c == 5) ? "ten_rings_left" : ("ten_rings_left_" + c);
+            stack.set(DataComponents.ITEM_MODEL, ShangChiTenRingsMod.id(modelName));
+            LEFT_FOREARM_STACKS[c] = stack;
         }
-        return leftForearmStack;
+        return LEFT_FOREARM_STACKS[c];
     }
 
     public static Entity findClientLookTarget(Minecraft mc, double maxRange, float inflate) {

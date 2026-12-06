@@ -1,9 +1,12 @@
 package com.pedin.shangchitenrings.ability;
 
 import com.pedin.shangchitenrings.entity.LaunchedRingEntity;
+import com.pedin.shangchitenrings.entity.PlatformRingEntity;
 import com.pedin.shangchitenrings.network.BarrageCagePayload;
+import com.pedin.shangchitenrings.network.GrappleStatePayload;
 import com.pedin.shangchitenrings.network.ImpactShakePayload;
 import com.pedin.shangchitenrings.network.ModNetworking;
+import com.pedin.shangchitenrings.network.SlotActionPayload;
 import com.pedin.shangchitenrings.network.TenRingsStatePayload;
 import com.pedin.shangchitenrings.registry.ModItems;
 import net.minecraft.core.BlockPos;
@@ -37,40 +40,44 @@ import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class TenRingsStateManager {
-    // Timing constants (20 ticks = 1 second)
     public static final int DEFENSE_THRESHOLD_HP = 12; // < 6 hearts = < 12.0 HP
     public static final int DEFENSE_DURATION_TICKS = 200; // 10 seconds
-    public static final int DEFENSE_COOLDOWN_TICKS = 300; // 15s recharge after barrier ends
+    public static final int DEFENSE_COOLDOWN_TICKS = 100; // 5s recharge after barrier completes
 
-    public static final int SLAM_POSE_TICKS = 16; // 0.8s slam animation
-    public static final int SLAM_IMPACT_TICK = 9; // Mid-slam block crack impact
-    public static final int GOD_DUST_DURATION_TICKS = 200; // 10 seconds dust veil + random ring orbits
-    public static final int GOD_ACTIVE_DURATION_TICKS = 7200; // 6 minutes empowered God Mode
+    public static final int SLAM_POSE_TICKS = 16;
+    public static final int SLAM_IMPACT_TICK = 9;
+    public static final int GOD_DUST_DURATION_TICKS = 200; // 10s dust & swirl/axis window
+    public static final int GOD_ACTIVE_DURATION_TICKS = 7200; // 6 minutes active
     public static final int GOD_COOLDOWN_TICKS = 6000; // 5 minutes cooldown
 
-    public static final int LONG_RANGE_COOLDOWN_TICKS = 18; // ~Axe attack cooldown interval
     public static final int WIND_BURST_COOLDOWN_TICKS = 14;
-    public static final int BARRAGE_COOLDOWN_TICKS = 80; // 4s recharge after barrage returns
+    public static final int BARRAGE_COOLDOWN_TICKS = 80;
     public static final int STANCE_PUNCH_TICKS = 12;
 
     // Damage constants
-    public static final float LONG_RANGE_TRUE_DAMAGE = 4.0F; // 2 hearts bypassing maxed armor & enchants
-    public static final float CLOSE_PUNCH_DAMAGE = 11.0F; // Max all-enchantment Netherite Sword parity (Sharpness V)
-    public static final float DENSITY_VI_BONUS_PER_BLOCK = 3.0F; // Density 6 = 0.5 * 6 * fallDistance
-    public static final float FINAL_BARRAGE_DAMAGE = 2000.0F; // Up to 1000 hearts
+    public static final float LONG_RANGE_TRUE_DAMAGE = 4.0F; // 2 hearts armor-piercing
+    public static final float DENSITY_VI_BONUS_PER_BLOCK = 3.0F; // Density 6 = 0.5 * 6 * fall
+    public static final float FINAL_BARRAGE_DAMAGE = 2000.0F; // 1000 hearts
+    public static final double GRAPPLE_BLOCKS_PER_RING = 5.0D; // 1 ring = 5m, 10 rings = 50m
 
     private static final DustParticleOptions DARK_DUST = new DustParticleOptions(0x282D36, 3.4F);
     private static final DustParticleOptions GLOW_DUST = new DustParticleOptions(0x3BE8FF, 1.55F);
@@ -80,6 +87,7 @@ public final class TenRingsStateManager {
     };
 
     private static final Map<UUID, PlayerRingState> STATES = new ConcurrentHashMap<>();
+    private static final Set<UUID> REFLECT_GUARD = new HashSet<>();
 
     private TenRingsStateManager() {}
 
@@ -107,13 +115,36 @@ public final class TenRingsStateManager {
         int godCooldownTicks = 0;
 
         int stanceTicksRemaining = 0;
-        int longRangeCooldownTicks = 0;
+        boolean stanceLeftHand = false;
+        boolean nextPunchLeft = false;
+        boolean nextThrowLeft = false;
+
+        int rapidThrowDebounce = 0;
         int windBurstCooldownTicks = 0;
         int barrageCooldownTicks = 0;
         int godLeapFallGraceTicks = 0;
 
-        int ringsOutAttack = 0;
+        // Real physical 5+5 ring deployment pool
+        int rightDeployed = 0;
+        int leftDeployed = 0;
         int ringsOutBarrageTicks = 0;
+
+        // Slot 3: Mid-air stepping path
+        boolean slot3WalkActive = false;
+
+        // Slot 4 Right-Click: Bridge tether (0=off, 1=shoot, 2=attached, 3=2nd-click swing pull, 4=return)
+        int grapplePhase = GrapplePhysics.PHASE_OFF;
+        int grappleAgeTicks = 0;
+        int grappleDurationTicks = 0;
+        int grappleRightUsed = 0;
+        int grappleLeftUsed = 0;
+        int grappleTargetEntityId = -1;
+        Vec3 grappleAnchorPos = Vec3.ZERO;
+        Vec3 grapplePullDir = Vec3.ZERO;
+
+        // Slot 4 Left-Click: Single free-will entity ring (<=50m) -> 2nd Left-Click forcefully pulls target
+        int leftTagEntityId = -1;
+        boolean leftTagFromRight = true;
 
         int modeAgeTicks = 0;
         int lastVisualMode = -1;
@@ -140,8 +171,68 @@ public final class TenRingsStateManager {
         }
     }
 
+    private static int getRightAvailable(PlayerRingState s) {
+        return Math.max(0, 5 - s.rightDeployed);
+    }
+
+    private static int getLeftAvailable(PlayerRingState s) {
+        return Math.max(0, 5 - s.leftDeployed);
+    }
+
+    private static int getTotalAvailable(PlayerRingState s) {
+        return getRightAvailable(s) + getLeftAvailable(s);
+    }
+
+    private static Boolean reserveSingleRing(PlayerRingState s, boolean preferLeft) {
+        if (preferLeft) {
+            if (s.leftDeployed < 5) {
+                s.leftDeployed++;
+                return Boolean.FALSE;
+            }
+            if (s.rightDeployed < 5) {
+                s.rightDeployed++;
+                return Boolean.TRUE;
+            }
+            return null;
+        } else {
+            if (s.rightDeployed < 5) {
+                s.rightDeployed++;
+                return Boolean.TRUE;
+            }
+            if (s.leftDeployed < 5) {
+                s.leftDeployed++;
+                return Boolean.FALSE;
+            }
+            return null;
+        }
+    }
+
+    private static void releaseSingleRing(PlayerRingState s, boolean fromRight) {
+        if (fromRight) {
+            if (s.rightDeployed > 0) s.rightDeployed--;
+        } else {
+            if (s.leftDeployed > 0) s.leftDeployed--;
+        }
+    }
+
+    private static boolean reserveCount(PlayerRingState s, int count, int[] outRL) {
+        if (getTotalAvailable(s) < count) {
+            return false;
+        }
+        int r = 0, l = 0;
+        for (int i = 0; i < count; i++) {
+            Boolean side = reserveSingleRing(s, (i % 2) == 1);
+            if (side == null) break;
+            if (side) r++;
+            else l++;
+        }
+        outRL[0] = r;
+        outRL[1] = l;
+        return (r + l) == count;
+    }
+
     // =========================================================================
-    // TICK LOOP (PASSIVE CHECKS, ABILITY 1 AUTO-DEFENSE, ABILITY 4 PHASES, HUD)
+    // TICK LOOP
     // =========================================================================
 
     public static void tickServer(MinecraftServer server) {
@@ -155,25 +246,25 @@ public final class TenRingsStateManager {
         ServerLevel level = player.level();
         boolean awakened = ModItems.hasAwakenedTenRings(player);
 
+        if (!player.isAlive()) {
+            resetAllActiveAbilities(level, player, state);
+            syncPlayerState(player, state, awakened, resolveVisualMode(state));
+            return;
+        }
+
         if (awakened && !state.wasAwakened) {
             player.sendSystemMessage(Component.literal("§b[Ten Rings] §f10/10 Rings Awakened — Full Mastery Unlocked!"), true);
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.85F, 1.35F);
             state.dirtySync = true;
         } else if (!awakened && state.wasAwakened) {
-            // Lost 5+5 slot pairing -> gracefully exit active modes
-            state.defenseTicksRemaining = 0;
-            state.godDustTicksRemaining = 0;
-            state.godActiveTicksRemaining = 0;
-            state.slamTicksRemaining = 0;
-            state.dirtySync = true;
+            resetAllActiveAbilities(level, player, state);
         }
         state.wasAwakened = awakened;
 
-        // Tick active timers & cooldowns
         if (state.defenseCooldownTicks > 0) state.defenseCooldownTicks--;
         if (state.godCooldownTicks > 0) state.godCooldownTicks--;
-        if (state.longRangeCooldownTicks > 0) state.longRangeCooldownTicks--;
+        if (state.rapidThrowDebounce > 0) state.rapidThrowDebounce--;
         if (state.windBurstCooldownTicks > 0) state.windBurstCooldownTicks--;
         if (state.barrageCooldownTicks > 0) state.barrageCooldownTicks--;
         if (state.stanceTicksRemaining > 0) {
@@ -185,7 +276,6 @@ public final class TenRingsStateManager {
             if (state.ringsOutBarrageTicks == 0) state.dirtySync = true;
         }
 
-        // Fall protection while airborne from silent Slot-1 ring leap or slam
         if (state.godLeapFallGraceTicks > 0) {
             state.godLeapFallGraceTicks--;
             if (player.onGround() && state.godLeapFallGraceTicks < 94) {
@@ -193,20 +283,17 @@ public final class TenRingsStateManager {
             }
         }
 
-        // Tick surface block cracks
         tickCracks(level, state);
 
         if (awakened) {
-            // Ability 1: Auto-Defense triggers whenever health drops below 6 hearts (< 12.0F HP)
+            // 1. Auto-Defense (< 6 Hearts = < 12.0F HP), also protects during God Mode swirl
             if (player.getHealth() < DEFENSE_THRESHOLD_HP
                     && state.defenseTicksRemaining <= 0
                     && state.defenseCooldownTicks <= 0
-                    && state.godDustTicksRemaining <= 0
                     && player.isAlive()) {
                 triggerDefenseDome(player, state);
             }
 
-            // Tick Slam Pose -> Impact at tick 9
             if (state.slamTicksRemaining > 0) {
                 state.slamTicksRemaining--;
                 if (state.slamTicksRemaining == (SLAM_POSE_TICKS - SLAM_IMPACT_TICK)) {
@@ -215,22 +302,32 @@ public final class TenRingsStateManager {
                 state.dirtySync = true;
             }
 
-            // Tick Ability 1: Defense Dome
             if (state.defenseTicksRemaining > 0) {
                 tickDefenseDome(level, player, state);
             }
 
-            // Tick Ability 4A: 10s Dark Dust Concealment + Random Orbiting Glowing Rings
             if (state.godDustTicksRemaining > 0) {
                 tickGodDustPhase(level, player, state);
             } else if (state.godActiveTicksRemaining > 0) {
-                // Ability 4B: Empowered God Mode (6 minutes)
                 state.godActiveTicksRemaining--;
                 if (state.godActiveTicksRemaining == 0) {
-                    state.godCooldownTicks = GOD_COOLDOWN_TICKS; // 5-minute cooldown starts
+                    state.godCooldownTicks = GOD_COOLDOWN_TICKS;
                     player.sendSystemMessage(Component.literal("§3[God Mode] §7Empowered state faded — 5m cooldown started."), true);
                     state.dirtySync = true;
                 }
+            }
+
+            // Slot 3 Sky-Walking Ring Path tick
+            tickSlot3SkyWalk(level, player, state);
+
+            // Slot 4 Right-Click tether/pull + Left-Click free-will tag tick
+            if (state.grapplePhase != GrapplePhysics.PHASE_OFF || state.leftTagEntityId >= 0) {
+                tickSlot4Tethers(level, player, state);
+            }
+
+            // Self-heal ring pool every 20 ticks if an entity despawned/teleported unexpectedly
+            if (player.tickCount % 20 == 0 && (state.rightDeployed > 0 || state.leftDeployed > 0)) {
+                reconcileDeployedPool(level, player, state);
             }
         }
 
@@ -245,10 +342,51 @@ public final class TenRingsStateManager {
 
         updateBossBar(player, state, awakened);
 
-        if (state.dirtySync || (player.tickCount % 20 == 0)) {
+        if (state.dirtySync || (player.tickCount % 5 == 0)) {
             syncPlayerState(player, state, awakened, visualMode);
             state.dirtySync = false;
         }
+    }
+
+    private static void reconcileDeployedPool(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        boolean grappleOut = state.grapplePhase != GrapplePhysics.PHASE_OFF;
+        int liveRight = (grappleOut ? state.grappleRightUsed : 0) + (state.leftTagEntityId >= 0 && state.leftTagFromRight ? 1 : 0);
+        int liveLeft = (grappleOut ? state.grappleLeftUsed : 0) + (state.leftTagEntityId >= 0 && !state.leftTagFromRight ? 1 : 0);
+
+        AABB box = player.getBoundingBox().inflate(72.0D);
+        for (LaunchedRingEntity r : level.getEntitiesOfClass(LaunchedRingEntity.class, box,
+                e -> e.getOwner() != null && e.getOwner().getUUID().equals(player.getUUID())
+                        && (e.getMode() == LaunchedRingEntity.MODE_ATTACK || e.getMode() == LaunchedRingEntity.MODE_WIND_BURST))) {
+            if (r.isFromRight()) liveRight++;
+            else liveLeft++;
+        }
+        for (PlatformRingEntity p : level.getEntitiesOfClass(PlatformRingEntity.class, box,
+                e -> player.getUUID().equals(e.getOwnerUuid()))) {
+            if (p.isFromRight()) liveRight++;
+            else liveLeft++;
+        }
+
+        int clampedR = Math.min(5, liveRight);
+        int clampedL = Math.min(5, liveLeft);
+        if (state.rightDeployed != clampedR || state.leftDeployed != clampedL) {
+            state.rightDeployed = clampedR;
+            state.leftDeployed = clampedL;
+            state.dirtySync = true;
+        }
+    }
+
+    private static void resetAllActiveAbilities(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        state.defenseTicksRemaining = 0;
+        state.godDustTicksRemaining = 0;
+        state.godActiveTicksRemaining = 0;
+        state.slamTicksRemaining = 0;
+        state.slot3WalkActive = false;
+        clearLeftTag(player, state, false);
+        finishGrappleReturn(level, player, state, false);
+        recallAllPlatformRings(level, player);
+        state.rightDeployed = 0;
+        state.leftDeployed = 0;
+        state.dirtySync = true;
     }
 
     private static int resolveVisualMode(PlayerRingState state) {
@@ -268,12 +406,15 @@ public final class TenRingsStateManager {
     }
 
     private static void syncPlayerState(ServerPlayer player, PlayerRingState state, boolean awakened, int visualMode) {
-        int rightVisible = awakened ? Math.max(0, 5 - state.ringsOutAttack) : (ModItems.isTenRingsItem(player.getMainHandItem()) ? 5 : 0);
-        int leftVisible = awakened ? 5 : (ModItems.isTenRingsItem(player.getOffhandItem()) ? 5 : 0);
+        int rightVisible = awakened ? getRightAvailable(state) : (ModItems.isTenRingsItem(player.getMainHandItem()) ? 5 : 0);
+        int leftVisible = awakened ? getLeftAvailable(state) : (ModItems.isTenRingsItem(player.getOffhandItem()) ? 5 : 0);
+        int totalAvail = awakened ? getTotalAvailable(state) : 0;
+
         if (visualMode != TenRingsStatePayload.MODE_HANDS) {
             rightVisible = 0;
             leftVisible = 0;
         }
+
         TenRingsStatePayload payload = new TenRingsStatePayload(
                 player.getUUID(),
                 visualMode,
@@ -281,9 +422,12 @@ public final class TenRingsStateManager {
                 awakened,
                 rightVisible,
                 leftVisible,
+                totalAvail,
                 state.slamTicksRemaining,
                 state.stanceTicksRemaining,
-                isGodModeActive(state)
+                isGodModeActive(state),
+                state.godDustTicksRemaining > 0,
+                state.stanceLeftHand
         );
         ModNetworking.broadcastToTrackingAndSelf(player, payload);
     }
@@ -293,7 +437,7 @@ public final class TenRingsStateManager {
     }
 
     // =========================================================================
-    // ABILITY 1: AUTO-DEFENSE BARRIER (< 6 HEARTS)
+    // ABILITY 1: AUTO-DEFENSE HALF-CIRCLE BARRIER (< 6 HEARTS) + 2x REFLECT
     // =========================================================================
 
     private static void triggerDefenseDome(ServerPlayer player, PlayerRingState state) {
@@ -301,13 +445,13 @@ public final class TenRingsStateManager {
         state.dirtySync = true;
         player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.CONDUIT_ACTIVATE, SoundSource.PLAYERS, 1.1F, 1.25F);
-        player.sendSystemMessage(Component.literal("§b[Ten Rings] §fDefense Dome Activated — Invulnerable & Cleansing!"), true);
+        player.sendSystemMessage(Component.literal("§b[Ten Rings] §fDefense Barrier Active — 2× Reflect, Resistance & Cleanse!"), true);
     }
 
     private static void tickDefenseDome(ServerLevel level, ServerPlayer player, PlayerRingState state) {
         state.defenseTicksRemaining--;
 
-        // Cleanse ALL harmful potion effects (Darkness, Poison, Weakness, Wither, Slowness, etc.)
+        // Purge ALL harmful effects (Darkness, Poison, Weakness, Wither, Slowness, etc.)
         List<Holder<net.minecraft.world.effect.MobEffect>> toRemove = new ArrayList<>();
         for (MobEffectInstance inst : player.getActiveEffects()) {
             if (inst.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
@@ -319,45 +463,43 @@ public final class TenRingsStateManager {
         }
         player.clearFire();
 
-        // Fast regeneration healing
+        // Grant Resistance + Regeneration Healing
         if (player.tickCount % 10 == 0 || !player.hasEffect(MobEffects.REGENERATION)) {
-            player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 45, 2, false, false, true));
+            player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 50, 2, false, false, true));
+        }
+        if (player.tickCount % 10 == 0 || !player.hasEffect(MobEffects.RESISTANCE)) {
+            player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 50, 2, false, false, true));
         }
 
-        // Repel nearby attackers & deflect hostile projectiles
-        AABB repelBox = player.getBoundingBox().inflate(3.4D);
+        // Repel nearby attackers & hostile projectiles
+        AABB repelBox = player.getBoundingBox().inflate(3.5D);
         for (Entity entity : level.getEntities(player, repelBox)) {
             if (entity instanceof LivingEntity living && living.isAlive() && !living.isAlliedTo(player)) {
                 Vec3 push = living.position().subtract(player.position());
                 double horiz = Math.hypot(push.x, push.z);
-                if (horiz < 0.05D) {
-                    push = new Vec3(0.4D, 0.2D, 0.4D);
-                } else {
-                    push = new Vec3(push.x / horiz, 0.25D, push.z / horiz);
-                }
-                living.setDeltaMovement(living.getDeltaMovement().add(push.scale(0.45D)));
+                push = horiz < 0.05D ? new Vec3(0.45D, 0.25D, 0.45D) : new Vec3(push.x / horiz, 0.28D, push.z / horiz);
+                living.setDeltaMovement(living.getDeltaMovement().add(push.scale(0.50D)));
                 living.hurtMarked = true;
             } else if (entity instanceof Projectile proj && proj.getOwner() != player) {
-                Vec3 push = proj.position().subtract(player.position()).normalize().scale(1.2D);
+                Vec3 push = proj.position().subtract(player.position()).normalize().scale(1.35D);
                 proj.setDeltaMovement(push);
                 proj.hurtMarked = true;
             }
         }
 
-        // Dome cyan ambient particles
+        // Clean circular half-dome ambient particles
         if (player.tickCount % 2 == 0) {
-            double t = player.tickCount * 0.25D;
+            double t = player.tickCount * 0.30D;
             for (int i = 0; i < 6; i++) {
                 double a = t + (Math.PI * 2.0D * i) / 6.0D;
-                double px = player.getX() + Math.cos(a) * 1.55D;
-                double pz = player.getZ() + Math.sin(a) * 1.55D;
-                double py = player.getY() + 0.45D + 0.9D * Math.abs(Math.sin(t + i));
+                double px = player.getX() + Math.cos(a) * 1.50D;
+                double pz = player.getZ() + Math.sin(a) * 1.50D;
+                double py = player.getY() + 0.50D + 0.95D * Math.abs(Math.sin(t + i));
                 level.sendParticles(GLOW_DUST, px, py, pz, 1, 0.04D, 0.04D, 0.04D, 0.0D);
             }
         }
 
-        // End naturally when timer finishes OR healed well above 8.5 hearts after min 3s
-        if (state.defenseTicksRemaining == 0 || (state.defenseTicksRemaining < DEFENSE_DURATION_TICKS - 60 && player.getHealth() >= 17.5F)) {
+        if (state.defenseTicksRemaining == 0 || (state.defenseTicksRemaining < DEFENSE_DURATION_TICKS - 60 && player.getHealth() >= 18.0F)) {
             state.defenseTicksRemaining = 0;
             state.defenseCooldownTicks = DEFENSE_COOLDOWN_TICKS;
             state.dirtySync = true;
@@ -369,37 +511,65 @@ public final class TenRingsStateManager {
             return true;
         }
         PlayerRingState state = getOrCreate(player.getUUID());
-        boolean awakened = ModItems.hasAwakenedTenRings(player);
-        if (!awakened) {
+        if (!ModItems.hasAwakenedTenRings(player)) {
             return true;
         }
 
-        // Immunity during God Mode leap fall
-        if (source.is(DamageTypeTags.IS_FALL) && state.godLeapFallGraceTicks > 0) {
+        if (source.is(DamageTypeTags.IS_FALL) && (state.godLeapFallGraceTicks > 0 || state.slot3WalkActive)) {
             return false;
         }
 
-        // Auto-Defense blocks ALL incoming attacks (magic & physical) while active
-        if (state.defenseTicksRemaining > 0) {
-            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                    SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.35F, 1.85F);
-            return false;
-        }
-
-        // Instant emergency intercept if a fatal/sub-6-heart hit just triggered right now
-        if ((player.getHealth() - amount) < DEFENSE_THRESHOLD_HP
+        // Trigger immediately if already below 6 hearts OR hit would drop below 6 hearts
+        boolean triggerNow = state.defenseTicksRemaining <= 0
                 && state.defenseCooldownTicks <= 0
-                && state.godDustTicksRemaining <= 0) {
+                && (player.getHealth() < DEFENSE_THRESHOLD_HP || (player.getHealth() - amount) < DEFENSE_THRESHOLD_HP);
+
+        if (triggerNow) {
             triggerDefenseDome(player, state);
             tickDefenseDome(player.level(), player, state);
-            return false;
+        }
+
+        if (state.defenseTicksRemaining > 0) {
+            reflectTwoTimesDamage(player, source, amount);
+            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.45F, 1.85F);
+            return false; // Block ALL physical, magical, and mythical/modded attacks!
         }
 
         return true;
     }
 
+    private static void reflectTwoTimesDamage(ServerPlayer defender, DamageSource incoming, float amount) {
+        Entity attackerEntity = incoming.getEntity();
+        if (attackerEntity == null) {
+            attackerEntity = incoming.getDirectEntity();
+        }
+        if (!(attackerEntity instanceof LivingEntity attacker) || !attacker.isAlive() || attacker.getUUID().equals(defender.getUUID())) {
+            return;
+        }
+        if (!REFLECT_GUARD.add(defender.getUUID())) {
+            return;
+        }
+        try {
+            float reflectedDamage = Math.max(2.0F, amount * 2.0F);
+            ServerLevel level = defender.level();
+            dealTruePiercingDamage(level, defender, attacker, reflectedDamage);
+
+            // Repel attacker strongly backward
+            Vec3 away = attacker.position().subtract(defender.position());
+            double h = Math.max(0.1D, Math.hypot(away.x, away.z));
+            attacker.setDeltaMovement((away.x / h) * 1.15D, 0.45D, (away.z / h) * 1.15D);
+            attacker.hurtMarked = true;
+
+            level.sendParticles(GLOW_DUST, attacker.getX(), attacker.getY() + attacker.getBbHeight() * 0.5D, attacker.getZ(),
+                    16, 0.35D, 0.35D, 0.35D, 0.05D);
+        } finally {
+            REFLECT_GUARD.remove(defender.getUUID());
+        }
+    }
+
     // =========================================================================
-    // ABILITY 2: LONG-RANGE RING LAUNCH (LEFT CLICK AIMING AT DISTANT ENTITY)
+    // ABILITY 2: RAPID VERTICAL LONG-RANGE THROW (1s RETURN PER RING)
     // =========================================================================
 
     public static void handleRemoteLeftClick(ServerPlayer player, int targetEntityId) {
@@ -407,58 +577,61 @@ public final class TenRingsStateManager {
             return;
         }
         PlayerRingState state = getOrCreate(player.getUUID());
-        if (state.godDustTicksRemaining > 0 || state.longRangeCooldownTicks > 0 || state.ringsOutAttack >= 5) {
+        if (state.godDustTicksRemaining > 0 || state.rapidThrowDebounce > 0) {
             return;
         }
+        if (getTotalAvailable(state) <= 0) {
+            return;
+        }
+
+        Boolean fromRight = reserveSingleRing(state, state.nextThrowLeft);
+        if (fromRight == null) {
+            return;
+        }
+        state.nextThrowLeft = !state.nextThrowLeft;
+        state.rapidThrowDebounce = 2; // Rapid-fire up to all 10 back-to-back!
+        state.stanceTicksRemaining = STANCE_PUNCH_TICKS;
+        state.stanceLeftHand = !fromRight;
+        state.dirtySync = true;
+        player.swing(fromRight ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND, true);
 
         ServerLevel level = player.level();
-        Entity target = targetEntityId >= 0 ? level.getEntity(targetEntityId) : findLookTarget(player, 36.0D, 0.75D);
-        if (!(target instanceof LivingEntity) || !target.isAlive()) {
-            return;
-        }
-
-        // Apply Axe attack cooldown interval
-        state.longRangeCooldownTicks = LONG_RANGE_COOLDOWN_TICKS;
-        state.stanceTicksRemaining = STANCE_PUNCH_TICKS;
-        state.ringsOutAttack++;
-        state.dirtySync = true;
-        player.getCooldowns().addCooldown(player.getMainHandItem(), LONG_RANGE_COOLDOWN_TICKS);
-        player.swing(InteractionHand.MAIN_HAND, true);
+        Entity target = targetEntityId >= 0 ? level.getEntity(targetEntityId) : findLookTarget(player, 36.0D, 0.85D);
+        int resolvedId = (target instanceof LivingEntity && target.isAlive()) ? target.getId() : -1;
 
         Vec3 look = player.getLookAngle().normalize();
         Vec3 launchOrigin = player.getEyePosition()
                 .add(look.scale(0.85D))
                 .add(0.0D, -0.18D, 0.0D);
-        Vec3 dir = target.getBoundingBox().getCenter().subtract(launchOrigin).normalize();
+        Vec3 dir = (target instanceof LivingEntity living && living.isAlive())
+                ? living.getBoundingBox().getCenter().subtract(launchOrigin).normalize()
+                : look;
 
-        LaunchedRingEntity ring = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_ATTACK, target.getId());
-        ring.configureLaunch(launchOrigin, dir.scale(2.25D), player.getYRot());
+        LaunchedRingEntity ring = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_ATTACK, resolvedId, fromRight);
+        ring.configureLaunch(launchOrigin, dir.scale(2.55D), player.getYRot());
         level.addFreshEntity(ring);
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.9F, 1.35F);
+                SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.85F, 1.45F);
     }
 
     public static void onLaunchedRingHit(ServerLevel level, LaunchedRingEntity ring, ServerPlayer owner, LivingEntity target) {
         if (!target.isAlive() || target.getUUID().equals(owner.getUUID())) {
             return;
         }
-        // Deals ~2 hearts true damage bypassing maxed out armor & Protection
         dealTruePiercingDamage(level, owner, target, LONG_RANGE_TRUE_DAMAGE);
         Vec3 push = ring.getDeltaMovement().normalize();
         target.setDeltaMovement(target.getDeltaMovement().add(push.x * 0.45D, 0.22D, push.z * 0.45D));
         target.hurtMarked = true;
 
         level.playSound(null, target.getX(), target.getY(), target.getZ(),
-                SoundEvents.ANVIL_HIT, SoundSource.PLAYERS, 0.95F, 1.65F);
+                SoundEvents.ANVIL_HIT, SoundSource.PLAYERS, 0.90F, 1.65F);
         level.sendParticles(GLOW_DUST, target.getX(), target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
-                18, 0.35D, 0.35D, 0.35D, 0.04D);
-        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, target.getX(), target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
-                14, 0.35D, 0.35D, 0.35D, 0.08D);
+                16, 0.35D, 0.35D, 0.35D, 0.04D);
     }
 
     // =========================================================================
-    // ABILITY 3 (CLOSE PUNCH) & ABILITY 4D (DENSITY VI MACE SMASH)
+    // ABILITY 3 (ALTERNATING PUNCH <=3m, +1/RING = 5 DMG, SWORD SPEED) + DENSITY VI
     // =========================================================================
 
     public static boolean handleServerMeleeAttack(ServerPlayer player, Entity targetEntity) {
@@ -470,70 +643,522 @@ public final class TenRingsStateManager {
         }
         PlayerRingState state = getOrCreate(player.getUUID());
         if (state.godDustTicksRemaining > 0) {
-            return true; // Rings are spinning in dust dome
+            return true;
         }
 
-        ServerLevel level = player.level();
-        float totalDamage = CLOSE_PUNCH_DAMAGE; // Max enchanted Netherite Sword parity (11.0F = Sharpness V)
+        // Exact 3-block close-range reach check to nearest point on target hitbox
+        double distSq = target.getBoundingBox().distanceToSqr(player.getEyePosition());
+        if (distSq > 3.35D * 3.35D) {
+            return false;
+        }
+
+        float strengthScale = player.getAttackStrengthScale(0.5F);
+        player.resetAttackStrengthTicker();
+
+        // Alternate Right -> Left hand punches!
+        boolean leftPunch = state.nextPunchLeft;
+        state.nextPunchLeft = !state.nextPunchLeft;
+        state.stanceTicksRemaining = 10;
+        state.stanceLeftHand = leftPunch;
+        state.dirtySync = true;
+        int handRings = leftPunch ? getLeftAvailable(state) : getRightAvailable(state);
+
+        // +1 damage per ring on that hand -> 5.0F on full 5-ring hand, scaled cleanly by sword cooldown!
+        float cooldownFactor = 0.20F + 0.80F * (strengthScale * strengthScale);
+        float basePunchDamage = Math.max(1.0F, (float) handRings) * cooldownFactor;
+        float totalDamage = basePunchDamage;
         boolean maceSmash = false;
 
-        // Ability 4D: Density VI Mace Smash while falling in God Mode!
         if (isGodModeActive(state) && MaceItem.canSmashAttack(player)) {
             maceSmash = true;
             float fall = (float) player.fallDistance;
             float vanillaMaceFall = fall <= 3.0F ? 4.0F * fall
                     : (fall <= 8.0F ? 12.0F + 2.0F * (fall - 3.0F) : 22.0F + (fall - 8.0F));
-            float densitySixBonus = DENSITY_VI_BONUS_PER_BLOCK * fall;
-            totalDamage += vanillaMaceFall + densitySixBonus;
+            totalDamage += vanillaMaceFall + (DENSITY_VI_BONUS_PER_BLOCK * fall);
             player.fallDistance = 0.0D;
             state.godLeapFallGraceTicks = 25;
         }
 
-        // Punch damage using Player Attack source (applies armor normally like a maxed sword/mace)
+        ServerLevel level = player.level();
         DamageSource punchSource = level.damageSources().playerAttack(player);
         target.hurtServer(level, punchSource, totalDamage);
 
-        // Max-Sword enchantment effects: Fire Aspect II (8s) + Knockback II
-        target.igniteForSeconds(8.0F);
         Vec3 forward = target.position().subtract(player.position());
         double horiz = Math.hypot(forward.x, forward.z);
         if (horiz > 1.0E-4D) {
-            target.setDeltaMovement(target.getDeltaMovement().add((forward.x / horiz) * 0.72D, 0.32D, (forward.z / horiz) * 0.72D));
+            double kb = (strengthScale > 0.85F ? 0.55D : 0.28D);
+            target.setDeltaMovement(target.getDeltaMovement().add((forward.x / horiz) * kb, 0.24D, (forward.z / horiz) * kb));
             target.hurtMarked = true;
         }
 
-        // Sweeping Edge splash punch damage
-        AABB sweepBox = target.getBoundingBox().inflate(1.6D, 0.5D, 1.6D);
-        for (LivingEntity nearby : level.getEntitiesOfClass(LivingEntity.class, sweepBox,
-                e -> e.isAlive() && e != target && e != player && !e.isAlliedTo(player))) {
-            nearby.hurtServer(level, punchSource, maceSmash ? totalDamage * 0.45F : 6.0F);
-        }
-
-        level.sendParticles(ParticleTypes.SWEEP_ATTACK, target.getX(), target.getY() + target.getBbHeight() * 0.55D, target.getZ(),
-                1, 0.0D, 0.0D, 0.0D, 0.0D);
         level.sendParticles(GLOW_DUST, target.getX(), target.getY() + target.getBbHeight() * 0.55D, target.getZ(),
-                maceSmash ? 32 : 10, 0.45D, 0.35D, 0.45D, 0.05D);
+                maceSmash ? 30 : 8, 0.35D, 0.35D, 0.35D, 0.04D);
 
         if (maceSmash) {
             level.playSound(null, target.getX(), target.getY(), target.getZ(),
                     SoundEvents.MACE_SMASH_GROUND_HEAVY, SoundSource.PLAYERS, 1.3F, 0.95F);
             ModNetworking.broadcastAround(level, target.position(), 40.0D,
                     new ImpactShakePayload(target.getX(), target.getY(), target.getZ(), 1.6F, 12));
-            // Bounce attacker cleanly just like vanilla Mace smash!
             Vec3 currentVel = player.getDeltaMovement();
             player.setDeltaMovement(currentVel.x, Math.max(0.55D, -currentVel.y * 0.55D), currentVel.z);
             player.hurtMarked = true;
         } else {
+            // Pure heavy fist punch thud (NO sword slash / sweep sound!)
             level.playSound(null, target.getX(), target.getY(), target.getZ(),
-                    SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, 0.9F, 1.15F);
+                    SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 1.0F, leftPunch ? 0.92F : 1.02F);
+            level.playSound(null, target.getX(), target.getY(), target.getZ(),
+                    SoundEvents.PLAYER_ATTACK_WEAK, SoundSource.PLAYERS, 0.75F, 0.68F);
         }
 
-        player.swing(InteractionHand.MAIN_HAND, true);
+        player.swing(leftPunch ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, true);
         return true;
     }
 
     // =========================================================================
-    // ABILITY 4: GOD MODE (L+R CLICK -> GROUND SLAM -> 10s DUST -> 6m HALO)
+    // SLOT ACTIONS: SLOT 3 SKY-WALK, SLOT 4 R-CLICK SWING & L-CLICK PULL TETHER
+    // =========================================================================
+
+    public static void handleSlotAction(ServerPlayer player, int action, int targetEntityId) {
+        if (!ModItems.hasAwakenedTenRings(player)) {
+            return;
+        }
+        PlayerRingState state = getOrCreate(player.getUUID());
+        ServerLevel level = player.level();
+
+        if (action == SlotActionPayload.ACTION_SLOT3_AIR_STEP) {
+            handleSlot3RightClick(level, player, state);
+        } else if (action == SlotActionPayload.ACTION_SLOT4_LEFT_TETHER) {
+            handleSlot4LeftClick(level, player, state);
+        } else if (action == SlotActionPayload.ACTION_SLOT4_RIGHT_TETHER) {
+            handleSlot4RightClick(level, player, state);
+        }
+    }
+
+    // --- SLOT 3: Air-Walking Platform (>= 5 empty blocks below, Base & God Mode) ---
+
+    private static void handleSlot3RightClick(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        if (player.getInventory().getSelectedSlot() != 2) {
+            return;
+        }
+        if (state.defenseTicksRemaining > 0 || state.godDustTicksRemaining > 0) {
+            return;
+        }
+        if (!hasFiveBlocksEmptyBelow(level, player)) {
+            player.sendSystemMessage(Component.literal("§c[Slot 3 Air-Walk] §7Needs ≥5 blocks of empty air below!"), true);
+            return;
+        }
+        if (spawnPlatformRingAtFeet(level, player, state, player.getY() - 0.24D)) {
+            state.slot3WalkActive = true;
+            Vec3 vel = player.getDeltaMovement();
+            if (vel.y < 0.0D) {
+                player.setDeltaMovement(vel.x, 0.0D, vel.z);
+                player.fallDistance = 0.0D;
+                player.hurtMarked = true;
+            }
+            state.dirtySync = true;
+        }
+    }
+
+    private static boolean spawnPlatformRingAtFeet(ServerLevel level, ServerPlayer player, PlayerRingState state, double yPos) {
+        Boolean fromRight = reserveSingleRing(state, state.nextThrowLeft);
+        if (fromRight == null) {
+            return false;
+        }
+        state.nextThrowLeft = !state.nextThrowLeft;
+        PlatformRingEntity platform = new PlatformRingEntity(level, player, new Vec3(player.getX(), yPos, player.getZ()), fromRight);
+        level.addFreshEntity(platform);
+        state.dirtySync = true;
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.45F, 1.55F);
+        return true;
+    }
+
+    private static void tickSlot3SkyWalk(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        int slot = player.getInventory().getSelectedSlot();
+        if (slot == 0) {
+            // Switching back to Slot 1 immediately recalls all active platform rings!
+            state.slot3WalkActive = false;
+            recallAllPlatformRings(level, player);
+            return;
+        }
+        if (!state.slot3WalkActive || slot != 2) {
+            return;
+        }
+
+        AABB search = player.getBoundingBox().inflate(6.0D, 4.0D, 6.0D);
+        List<PlatformRingEntity> activePlatforms = level.getEntitiesOfClass(PlatformRingEntity.class, search,
+                p -> !p.isReturning() && player.getUUID().equals(p.getOwnerUuid()));
+
+        boolean standingOnAny = false;
+        PlatformRingEntity closest = null;
+        double closestHorizSq = Double.MAX_VALUE;
+        for (PlatformRingEntity p : activePlatforms) {
+            if (p.isOwnerStandingOn(player)) {
+                standingOnAny = true;
+            }
+            double dx = p.getX() - player.getX();
+            double dz = p.getZ() - player.getZ();
+            double hSq = dx * dx + dz * dz;
+            if (hSq < closestHorizSq) {
+                closestHorizSq = hSq;
+                closest = p;
+            }
+        }
+
+        // Walking forward while standing on or off platform rings in mid-air -> spawn next ring seamlessly ahead!
+        if (!standingOnAny && player.onGround()) {
+            state.slot3WalkActive = false;
+            return;
+        }
+
+        boolean canPlaceAhead = standingOnAny ? (closestHorizSq > 0.62D * 0.62D) : hasFiveBlocksEmptyBelow(level, player);
+        if (canPlaceAhead && getTotalAvailable(state) >= 1) {
+            Vec3 horzVel = new Vec3(player.getDeltaMovement().x, 0.0D, player.getDeltaMovement().z);
+            Vec3 ahead = horzVel.lengthSqr() > 1.0E-4D ? horzVel.normalize().scale(0.45D) : Vec3.ZERO;
+            double spawnY;
+            if (closest != null && player.getY() <= closest.getY() + 0.55D && player.getY() >= closest.getY() - 0.1D) {
+                spawnY = closest.getY(); // Smooth level path while walking horizontally
+            } else {
+                spawnY = player.getY() - 0.24D; // Supports 1-block jump step-up cleanly!
+            }
+            Boolean fromRight = reserveSingleRing(state, state.nextThrowLeft);
+            if (fromRight != null) {
+                state.nextThrowLeft = !state.nextThrowLeft;
+                PlatformRingEntity platform = new PlatformRingEntity(
+                        level, player, new Vec3(player.getX() + ahead.x, spawnY, player.getZ() + ahead.z), fromRight);
+                level.addFreshEntity(platform);
+                state.dirtySync = true;
+            }
+        }
+    }
+
+    public static boolean shouldRecallPlatforms(ServerPlayer player) {
+        return player.getInventory().getSelectedSlot() == 0;
+    }
+
+    public static void onPlatformRingReturned(ServerPlayer owner, boolean fromRight) {
+        PlayerRingState state = getOrCreate(owner.getUUID());
+        releaseSingleRing(state, fromRight);
+        state.dirtySync = true;
+    }
+
+    private static void recallAllPlatformRings(ServerLevel level, ServerPlayer player) {
+        AABB wide = player.getBoundingBox().inflate(48.0D);
+        for (PlatformRingEntity p : level.getEntitiesOfClass(PlatformRingEntity.class, wide,
+                ent -> player.getUUID().equals(ent.getOwnerUuid()) && !ent.isReturning())) {
+            p.forceRecall();
+        }
+    }
+
+    private static boolean hasFiveBlocksEmptyBelow(ServerLevel level, ServerPlayer player) {
+        BlockPos start = BlockPos.containing(player.getX(), player.getY() - 0.25D, player.getZ());
+        for (int dy = 0; dy < 5; dy++) {
+            BlockPos check = start.below(dy);
+            BlockState bs = level.getBlockState(check);
+            if (!bs.getCollisionShape(level, check).isEmpty() || !bs.getFluidState().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // --- SLOT 4: R-Click Ring Bridge & Pull-Pendulum + L-Click Free-Will Entity Pull (<=50m) ---
+
+    private static void handleSlot4RightClick(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        if (player.getInventory().getSelectedSlot() != 3) {
+            return;
+        }
+        // 2nd Right-Click while shooting/attached: pull rings & launch player in Spider-Man pendulum arc
+        if (state.grapplePhase == GrapplePhysics.PHASE_SHOOT || state.grapplePhase == GrapplePhysics.PHASE_ATTACH) {
+            if (state.grappleTargetEntityId >= 0) {
+                Entity ent = level.getEntity(state.grappleTargetEntityId);
+                if (ent != null && ent.isAlive()) {
+                    state.grappleAnchorPos = ent.getBoundingBox().getCenter();
+                }
+            }
+            Vec3 toAnchor = state.grappleAnchorPos.subtract(player.getEyePosition());
+            state.grapplePullDir = toAnchor.lengthSqr() > 1.0E-4D ? toAnchor.normalize() : player.getLookAngle().normalize();
+            state.grapplePhase = GrapplePhysics.PHASE_PULL;
+            state.grappleAgeTicks = 0;
+            state.grappleDurationTicks = 45;
+            player.fallDistance = 0.0D;
+            state.godLeapFallGraceTicks = 80;
+            GrapplePhysics.applyRightPullPendulum(player, state.grappleAnchorPos, true, false);
+            player.hurtMarked = true;
+            player.swing(InteractionHand.MAIN_HAND, true);
+            level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.TRIDENT_RIPTIDE_2.value(), SoundSource.PLAYERS, 0.75F, 1.35F);
+            syncGrapple(player, state);
+            return;
+        }
+        // 3rd Right-Click mid-swing: release early & recall rings while keeping swing momentum
+        if (state.grapplePhase == GrapplePhysics.PHASE_PULL) {
+            startGrappleReturn(level, player, state);
+            return;
+        }
+        if (state.grapplePhase == GrapplePhysics.PHASE_RETURN) {
+            finishGrappleReturn(level, player, state, false);
+        }
+
+        int avail = getTotalAvailable(state);
+        if (avail <= 0) {
+            player.sendSystemMessage(Component.literal("§c[Slot 4] §7No rings available in hand!"), true);
+            return;
+        }
+
+        double maxDist = avail * GRAPPLE_BLOCKS_PER_RING;
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+        BlockHitResult blockHit = level.clip(new ClipContext(
+                eye, eye.add(look.scale(maxDist)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+        double bDistSq = blockHit.getType() != HitResult.Type.MISS ? eye.distanceToSqr(blockHit.getLocation()) : maxDist * maxDist;
+        double capDist = Math.sqrt(bDistSq);
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                level, player, eye, eye.add(look.scale(capDist)),
+                player.getBoundingBox().expandTowards(look.scale(capDist)).inflate(1.1D),
+                e -> e.isAlive() && !e.isSpectator() && !e.getUUID().equals(player.getUUID())
+                        && !(e instanceof LaunchedRingEntity) && !(e instanceof PlatformRingEntity),
+                0.75F
+        );
+
+        Vec3 hitPos = null;
+        int hitEntityId = -1;
+        double eDistSq = entityHit != null ? eye.distanceToSqr(entityHit.getLocation()) : Double.MAX_VALUE;
+        if (entityHit != null && eDistSq <= bDistSq + 0.5D) {
+            hitEntityId = entityHit.getEntity().getId();
+            hitPos = entityHit.getEntity().getBoundingBox().getCenter();
+        } else if (blockHit.getType() != HitResult.Type.MISS) {
+            hitPos = blockHit.getLocation();
+        }
+
+        if (hitPos == null) {
+            player.sendSystemMessage(Component.literal(String.format("§7[Slot 4] Out of range (max %.0fm with %d rings)", maxDist, avail)), true);
+            return;
+        }
+
+        double hitDist = Math.sqrt(Math.min(eDistSq, bDistSq));
+        int ringsNeeded = Mth.clamp((int) Math.ceil(hitDist / GRAPPLE_BLOCKS_PER_RING), 1, avail);
+        int[] rl = new int[2];
+        if (!reserveCount(state, ringsNeeded, rl)) {
+            return;
+        }
+
+        state.grapplePhase = GrapplePhysics.PHASE_SHOOT;
+        state.grappleAgeTicks = 0;
+        state.grappleDurationTicks = Mth.clamp((int) Math.round(hitDist * 0.24D), 2, 12);
+        state.grappleRightUsed = rl[0];
+        state.grappleLeftUsed = rl[1];
+        state.grappleTargetEntityId = hitEntityId;
+        state.grappleAnchorPos = hitPos;
+        state.dirtySync = true;
+        player.swing(InteractionHand.MAIN_HAND, true);
+
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.85F, 1.50F);
+        syncGrapple(player, state);
+    }
+
+    private static void handleSlot4LeftClick(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        if (player.getInventory().getSelectedSlot() != 3) {
+            return;
+        }
+        // 2nd Left-Click: forcefully pull tagged entity toward player and recall the 1 ring
+        if (state.leftTagEntityId >= 0) {
+            Entity target = level.getEntity(state.leftTagEntityId);
+            if (target != null && target.isAlive() && player.distanceToSqr(target) <= 50.0D * 50.0D) {
+                Vec3 toPlayer = player.getEyePosition().subtract(target.getBoundingBox().getCenter());
+                double dist = Math.max(0.1D, toPlayer.length());
+                double force = Mth.clamp(1.25D + dist * 0.06D, 1.25D, 3.60D);
+                double lift = Mth.clamp(0.35D + dist * 0.012D, 0.35D, 0.85D);
+                target.setDeltaMovement(
+                        (toPlayer.x / dist) * force,
+                        Math.max(target.getDeltaMovement().y, lift),
+                        (toPlayer.z / dist) * force
+                );
+                target.hurtMarked = true;
+            }
+            clearLeftTag(player, state, true);
+            player.swing(InteractionHand.MAIN_HAND, true);
+            return;
+        }
+
+        // 1st Left-Click: attach 1 ring to aimed entity (free movement up to 50 blocks)
+        if (getTotalAvailable(state) <= 0) {
+            player.sendSystemMessage(Component.literal("§c[Slot 4] §7No rings available in hand!"), true);
+            return;
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+        double maxRange = 50.0D;
+        BlockHitResult wallClip = level.clip(new ClipContext(
+                eye, eye.add(look.scale(maxRange)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+        double capDist = wallClip.getType() != HitResult.Type.MISS ? eye.distanceTo(wallClip.getLocation()) : maxRange;
+        EntityHitResult hit = ProjectileUtil.getEntityHitResult(
+                level, player, eye, eye.add(look.scale(capDist)),
+                player.getBoundingBox().expandTowards(look.scale(capDist)).inflate(1.2D),
+                e -> e.isAlive() && !e.isSpectator() && !e.getUUID().equals(player.getUUID())
+                        && !(e instanceof LaunchedRingEntity) && !(e instanceof PlatformRingEntity),
+                0.90F
+        );
+        if (hit == null) {
+            player.sendSystemMessage(Component.literal("§7[Slot 4] No entity targeted within 50m!"), true);
+            return;
+        }
+
+        Boolean fromRight = reserveSingleRing(state, false);
+        if (fromRight == null) {
+            return;
+        }
+        state.leftTagEntityId = hit.getEntity().getId();
+        state.leftTagFromRight = fromRight;
+        state.dirtySync = true;
+        player.swing(InteractionHand.MAIN_HAND, true);
+        level.playSound(null, hit.getEntity().getX(), hit.getEntity().getY(), hit.getEntity().getZ(),
+                SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.85F, 1.35F);
+        syncGrapple(player, state);
+    }
+
+    private static void tickSlot4Tethers(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        // Left-Click 1-ring entity tether: allows completely free movement until >50 blocks or dead
+        if (state.leftTagEntityId >= 0) {
+            Entity ent = level.getEntity(state.leftTagEntityId);
+            if (ent == null || !ent.isAlive() || ent.isRemoved() || player.distanceToSqr(ent) > 50.0D * 50.0D) {
+                clearLeftTag(player, state, true);
+            }
+        }
+
+        if (state.grapplePhase == GrapplePhysics.PHASE_OFF) {
+            return;
+        }
+        if (state.grapplePhase == GrapplePhysics.PHASE_RETURN) {
+            state.grappleAgeTicks++;
+            if (!player.isAlive() || state.grappleAgeTicks >= state.grappleDurationTicks) {
+                finishGrappleReturn(level, player, state, player.isAlive());
+            }
+            return;
+        }
+        if (!player.isAlive()) {
+            finishGrappleReturn(level, player, state, false);
+            return;
+        }
+        if (player.getInventory().getSelectedSlot() != 3) {
+            startGrappleReturn(level, player, state);
+            return;
+        }
+
+        if (state.grappleTargetEntityId >= 0) {
+            Entity ent = level.getEntity(state.grappleTargetEntityId);
+            if (ent == null || !ent.isAlive() || ent.isRemoved()) {
+                startGrappleReturn(level, player, state);
+                return;
+            }
+            state.grappleAnchorPos = ent.getBoundingBox().getCenter();
+        }
+
+        double maxSpan = (state.grappleRightUsed + state.grappleLeftUsed) * GRAPPLE_BLOCKS_PER_RING + 18.0D;
+        Vec3 toAnchor = state.grappleAnchorPos.subtract(player.getEyePosition());
+        double dist = toAnchor.length();
+
+        if (state.grapplePhase == GrapplePhysics.PHASE_SHOOT) {
+            state.grappleAgeTicks++;
+            if (dist > 64.0D) {
+                startGrappleReturn(level, player, state);
+                return;
+            }
+            if (state.grappleAgeTicks >= state.grappleDurationTicks) {
+                state.grapplePhase = GrapplePhysics.PHASE_ATTACH;
+                state.grappleAgeTicks = 0;
+                state.grappleDurationTicks = 0;
+                level.playSound(null, state.grappleAnchorPos.x, state.grappleAnchorPos.y, state.grappleAnchorPos.z,
+                        SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.70F, 1.45F);
+                syncGrapple(player, state);
+            }
+            return;
+        }
+
+        if (state.grapplePhase == GrapplePhysics.PHASE_ATTACH) {
+            if (dist > maxSpan) {
+                startGrappleReturn(level, player, state);
+            }
+            return;
+        }
+
+        // PHASE_PULL: 2nd Right-Click active Spider-Man pendulum swing toward target
+        state.grappleAgeTicks++;
+        player.fallDistance = 0.0D;
+        state.godLeapFallGraceTicks = 80;
+        GrapplePhysics.applyRightPullPendulum(player, state.grappleAnchorPos, false, false);
+
+        boolean arrived = dist <= 2.65D
+                || state.grappleAgeTicks >= state.grappleDurationTicks
+                || (dist < 5.5D && toAnchor.dot(state.grapplePullDir) < -0.25D);
+        if (arrived) {
+            startGrappleReturn(level, player, state);
+        }
+    }
+
+    private static void clearLeftTag(ServerPlayer player, PlayerRingState state, boolean withSound) {
+        if (state.leftTagEntityId < 0) {
+            return;
+        }
+        releaseSingleRing(state, state.leftTagFromRight);
+        state.leftTagEntityId = -1;
+        state.dirtySync = true;
+        syncGrapple(player, state);
+        if (withSound) {
+            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.TRIDENT_RETURN, SoundSource.PLAYERS, 0.75F, 1.30F);
+        }
+    }
+
+    private static void startGrappleReturn(ServerLevel level, ServerPlayer player, PlayerRingState state) {
+        if (state.grapplePhase == GrapplePhysics.PHASE_OFF || state.grapplePhase == GrapplePhysics.PHASE_RETURN) {
+            return;
+        }
+        state.grapplePhase = GrapplePhysics.PHASE_RETURN;
+        state.grappleAgeTicks = 0;
+        state.grappleDurationTicks = GrapplePhysics.RETURN_DURATION_TICKS;
+        syncGrapple(player, state);
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.TRIDENT_RETURN, SoundSource.PLAYERS, 0.65F, 1.45F);
+    }
+
+    private static void finishGrappleReturn(ServerLevel level, ServerPlayer player, PlayerRingState state, boolean withSound) {
+        if (state.grapplePhase == GrapplePhysics.PHASE_OFF) {
+            return;
+        }
+        state.rightDeployed = Math.max(0, state.rightDeployed - state.grappleRightUsed);
+        state.leftDeployed = Math.max(0, state.leftDeployed - state.grappleLeftUsed);
+        state.grapplePhase = GrapplePhysics.PHASE_OFF;
+        state.grappleAgeTicks = 0;
+        state.grappleDurationTicks = 0;
+        state.grappleRightUsed = 0;
+        state.grappleLeftUsed = 0;
+        state.grappleTargetEntityId = -1;
+        state.dirtySync = true;
+        syncGrapple(player, state);
+        if (withSound) {
+            level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.TRIDENT_RETURN, SoundSource.PLAYERS, 0.45F, 1.75F);
+        }
+    }
+
+    private static void syncGrapple(ServerPlayer player, PlayerRingState state) {
+        ModNetworking.broadcastToTrackingAndSelf(player, new GrappleStatePayload(
+                player.getUUID(),
+                state.grapplePhase,
+                state.grappleRightUsed + state.grappleLeftUsed,
+                state.grappleTargetEntityId,
+                state.grappleDurationTicks,
+                state.grappleAnchorPos.x,
+                state.grappleAnchorPos.y,
+                state.grappleAnchorPos.z,
+                state.leftTagEntityId
+        ));
+    }
+
+    // =========================================================================
+    // ABILITY 4: GOD MODE (L+R CLICK -> SLAM -> 10s SWIRL/AXIS -> 6m HALO)
     // =========================================================================
 
     public static void tryActivateGodMode(ServerPlayer player) {
@@ -558,14 +1183,13 @@ public final class TenRingsStateManager {
 
         player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 1.2F, 0.65F);
-        player.sendSystemMessage(Component.literal("§b[God Mode] §fAwakening Slam... Concealing in Dust (10s)!"), true);
+        player.sendSystemMessage(Component.literal("§b[God Mode] §fAwakening Slam!"), true);
     }
 
     private static void executeGodSlamImpact(ServerLevel level, ServerPlayer player, PlayerRingState state) {
         Vec3 center = player.position();
         BlockPos origin = BlockPos.containing(center.x, center.y - 0.5D, center.z);
 
-        // Ground-cracking visuals across radius 5
         int idx = 0;
         for (int dx = -5; dx <= 5; dx++) {
             for (int dz = -5; dz <= 5; dz++) {
@@ -591,7 +1215,6 @@ public final class TenRingsStateManager {
             }
         }
 
-        // Knockback & slam damage around player
         AABB impactBox = player.getBoundingBox().inflate(5.5D, 2.5D, 5.5D);
         for (LivingEntity mob : level.getEntitiesOfClass(LivingEntity.class, impactBox,
                 e -> e.isAlive() && e != player && !e.isAlliedTo(player))) {
@@ -611,7 +1234,6 @@ public final class TenRingsStateManager {
     private static void tickGodDustPhase(ServerLevel level, ServerPlayer player, PlayerRingState state) {
         state.godDustTicksRemaining--;
 
-        // Thick 10s dark dust veil hiding the player while bright cyan rings remain visible
         double px = player.getX();
         double py = player.getY() + 1.0D;
         double pz = player.getZ();
@@ -649,7 +1271,7 @@ public final class TenRingsStateManager {
     }
 
     // =========================================================================
-    // ABILITY 4C: SILENT SLOT-1 TOTEM WIND-BURST LAUNCH (NO SOUND/GUST VFX)
+    // ABILITY 4C: SILENT SLOT-1 WIND-BURST LAUNCH
     // =========================================================================
 
     public static boolean tryTriggerSilentWindBurstLaunch(ServerPlayer player) {
@@ -660,22 +1282,23 @@ public final class TenRingsStateManager {
         if (!isGodModeActive(state) || state.godDustTicksRemaining > 0 || state.windBurstCooldownTicks > 0) {
             return false;
         }
+        Boolean fromRight = reserveSingleRing(state, false);
+        if (fromRight == null) {
+            return false;
+        }
 
         ServerLevel level = player.level();
         state.windBurstCooldownTicks = WIND_BURST_COOLDOWN_TICKS;
-        state.godLeapFallGraceTicks = 120; // Protect from fall damage during aerial leap
-        state.ringsOutAttack++;
+        state.godLeapFallGraceTicks = 120;
         state.dirtySync = true;
         player.getCooldowns().addCooldown(player.getMainHandItem(), WIND_BURST_COOLDOWN_TICKS);
         player.swing(InteractionHand.MAIN_HAND, true);
 
-        // Spawn 1 ring shooting straight downward beneath player's feet, zero wind charge sound/particles
         Vec3 feet = player.position().add(0.0D, 0.35D, 0.0D);
-        LaunchedRingEntity ring = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_WIND_BURST, -1);
+        LaunchedRingEntity ring = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_WIND_BURST, -1, fromRight);
         ring.configureLaunch(feet, new Vec3(0.0D, -1.55D, 0.0D), player.getYRot());
         level.addFreshEntity(ring);
 
-        // Apply crisp silent vertical wind-burst launch velocity
         Vec3 lookHoriz = player.getLookAngle();
         double lh = Math.hypot(lookHoriz.x, lookHoriz.z);
         double vx = lh > 0.01D ? (lookHoriz.x / lh) * 0.42D : 0.0D;
@@ -688,7 +1311,7 @@ public final class TenRingsStateManager {
     }
 
     // =========================================================================
-    // ABILITY 5: FINAL BARRAGE (CTRL IN GOD MODE -> UP TO 1000 HEARTS / 2000 HP)
+    // ABILITY 5: FINAL BARRAGE (CTRL IN GOD MODE -> 1000 HEARTS)
     // =========================================================================
 
     public static void tryTriggerFinalBarrage(ServerPlayer player, int targetEntityId) {
@@ -705,8 +1328,9 @@ public final class TenRingsStateManager {
         int resolvedId = (target instanceof LivingEntity && target.isAlive()) ? target.getId() : -1;
 
         state.barrageCooldownTicks = BARRAGE_COOLDOWN_TICKS;
-        state.ringsOutBarrageTicks = 44; // Remove rear halo temporarily while all 10 rings shoot forward!
+        state.ringsOutBarrageTicks = 44;
         state.stanceTicksRemaining = STANCE_PUNCH_TICKS;
+        state.stanceLeftHand = false;
         state.dirtySync = true;
         player.swing(InteractionHand.MAIN_HAND, true);
 
@@ -716,11 +1340,10 @@ public final class TenRingsStateManager {
                 ? living.getBoundingBox().getCenter().subtract(backStart).normalize()
                 : look;
 
-        LaunchedRingEntity barrage = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_FINAL_BARRAGE, resolvedId);
+        LaunchedRingEntity barrage = new LaunchedRingEntity(level, player, LaunchedRingEntity.MODE_FINAL_BARRAGE, resolvedId, true);
         barrage.configureLaunch(backStart, dir.scale(2.85D), player.getYRot());
         level.addFreshEntity(barrage);
 
-        // Earthquake + Sonic launch tremor
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 1.4F, 0.72F);
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -730,7 +1353,6 @@ public final class TenRingsStateManager {
     }
 
     public static void onFinalBarrageImpact(ServerLevel level, ServerPlayer owner, Vec3 pos, LivingEntity hitTarget) {
-        // Massive earthquake detonation + tremor
         level.playSound(null, pos.x, pos.y, pos.z,
                 SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, 2.2F, 0.50F);
         level.playSound(null, pos.x, pos.y, pos.z,
@@ -744,26 +1366,23 @@ public final class TenRingsStateManager {
             return;
         }
 
-        // Sync 10-ring constricting cage around struck entity on all nearby clients!
         ModNetworking.broadcastAround(level, pos, 64.0D, new BarrageCagePayload(hitTarget.getId(), 30));
 
-        // Exact Totem + Barely-Survive Armor handling
         ItemStack totStack = findHeldTotem(hitTarget);
         if (!totStack.isEmpty()) {
-            // Target holds a Totem of Undying -> pop Totem cleanly AND crush armor down to barely surviving!
             totStack.shrink(1);
             hitTarget.setHealth(1.0F);
             hitTarget.removeAllEffects();
             hitTarget.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 900, 1));
             hitTarget.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 100, 1));
             hitTarget.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 800, 0));
-            level.broadcastEntityEvent(hitTarget, (byte) 35); // Vanilla Totem animation & sound!
+            level.broadcastEntityEvent(hitTarget, (byte) 35);
 
             for (EquipmentSlot slot : ARMOR_SLOTS) {
                 ItemStack armor = hitTarget.getItemBySlot(slot);
                 if (!armor.isEmpty() && armor.isDamageableItem()) {
                     int maxDur = armor.getMaxDamage();
-                    int keep = Math.max(1, Math.min(8, maxDur / 40)); // ~2% remaining durability
+                    int keep = Math.max(1, Math.min(8, maxDur / 40));
                     int newDamage = Math.min(maxDur - 1, Math.max(armor.getDamageValue(), maxDur - keep));
                     armor.setDamageValue(newDamage);
                 }
@@ -774,7 +1393,6 @@ public final class TenRingsStateManager {
             }
             owner.sendSystemMessage(Component.literal("§b[Final Barrage] §eTarget popped Totem — armor reduced to sliver!"), true);
         } else {
-            // Up to 1000 hearts (2000.0F) piercing damage bypassing armor & enchants!
             dealTruePiercingDamage(level, owner, hitTarget, FINAL_BARRAGE_DAMAGE);
         }
 
@@ -786,32 +1404,28 @@ public final class TenRingsStateManager {
 
     private static ItemStack findHeldTotem(LivingEntity target) {
         ItemStack off = target.getOffhandItem();
-        if (off.is(Items.TOTEM_OF_UNDYING)) {
-            return off;
-        }
+        if (off.is(Items.TOTEM_OF_UNDYING)) return off;
         ItemStack main = target.getMainHandItem();
-        if (main.is(Items.TOTEM_OF_UNDYING)) {
-            return main;
-        }
+        if (main.is(Items.TOTEM_OF_UNDYING)) return main;
         return ItemStack.EMPTY;
     }
 
-    public static void onRingReturned(ServerPlayer owner, int mode) {
+    public static void onRingReturned(ServerPlayer owner, int mode, boolean fromRight) {
         PlayerRingState state = getOrCreate(owner.getUUID());
         if (mode == LaunchedRingEntity.MODE_FINAL_BARRAGE) {
             state.ringsOutBarrageTicks = 0;
-        } else if (state.ringsOutAttack > 0) {
-            state.ringsOutAttack--;
+        } else {
+            releaseSingleRing(state, fromRight);
         }
         state.dirtySync = true;
         if (mode != LaunchedRingEntity.MODE_WIND_BURST) {
             owner.level().playSound(null, owner.getX(), owner.getY(), owner.getZ(),
-                    SoundEvents.TRIDENT_RETURN, SoundSource.PLAYERS, 0.7F, 1.35F);
+                    SoundEvents.TRIDENT_RETURN, SoundSource.PLAYERS, 0.65F, 1.38F);
         }
     }
 
     // =========================================================================
-    // HELPERS: ARMOR-PIERCING DAMAGE, RAYCAST & BOSSBAR HUD
+    // HELPERS
     // =========================================================================
 
     private static void dealTruePiercingDamage(ServerLevel level, ServerPlayer attacker, LivingEntity target, float amount) {
@@ -871,17 +1485,17 @@ public final class TenRingsStateManager {
         if (state.godDustTicksRemaining > 0) {
             int sec = (state.godDustTicksRemaining + 19) / 20;
             state.bossBar.setColor(BossEvent.BossBarColor.PURPLE);
-            state.bossBar.setName(Component.literal(String.format("§bTen Rings — Dust Awakening (%ds)", sec)));
+            state.bossBar.setName(Component.literal(String.format("§bGod Mode Swirl (%ds)", sec)));
             state.bossBar.setProgress(Mth.clamp((float) state.godDustTicksRemaining / GOD_DUST_DURATION_TICKS, 0.0F, 1.0F));
         } else if (state.defenseTicksRemaining > 0) {
             int sec = (state.defenseTicksRemaining + 19) / 20;
             state.bossBar.setColor(BossEvent.BossBarColor.BLUE);
-            state.bossBar.setName(Component.literal(String.format("§bTen Rings — Defense Barrier (%ds)", sec)));
+            state.bossBar.setName(Component.literal(String.format("§bTen Rings — 2× Reflect Defense Barrier (%ds)", sec)));
             state.bossBar.setProgress(Mth.clamp((float) state.defenseTicksRemaining / DEFENSE_DURATION_TICKS, 0.0F, 1.0F));
         } else if (state.godActiveTicksRemaining > 0) {
             int sec = (state.godActiveTicksRemaining + 19) / 20;
             state.bossBar.setColor(BossEvent.BossBarColor.BLUE);
-            state.bossBar.setName(Component.literal(String.format("§bGod Mode Active (%d:%02d) §8| §eSlot-1 Use: Leap §8| §cCtrl: Final Barrage", sec / 60, sec % 60)));
+            state.bossBar.setName(Component.literal(String.format("§bGod Mode Active (%d:%02d) §8| §eS1 Use: Leap §8| §eS3: Sky-Walk §8| §cCtrl: Barrage", sec / 60, sec % 60)));
             state.bossBar.setProgress(Mth.clamp((float) state.godActiveTicksRemaining / GOD_ACTIVE_DURATION_TICKS, 0.0F, 1.0F));
         } else {
             int sec = (state.godCooldownTicks + 19) / 20;

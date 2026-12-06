@@ -17,47 +17,36 @@ public final class ModNetworking {
     private ModNetworking() {}
 
     public static void register() {
-        // Serverbound (C2S)
         PayloadTypeRegistry.serverboundPlay().register(RingLeftClickPayload.TYPE, RingLeftClickPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(GodModeTriggerPayload.TYPE, GodModeTriggerPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(FinalBarragePayload.TYPE, FinalBarragePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SlotActionPayload.TYPE, SlotActionPayload.STREAM_CODEC);
 
-        // Clientbound (S2C)
         PayloadTypeRegistry.clientboundPlay().register(TenRingsStatePayload.TYPE, TenRingsStatePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ImpactShakePayload.TYPE, ImpactShakePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BarrageCagePayload.TYPE, BarrageCagePayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GrappleStatePayload.TYPE, GrappleStatePayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(RingLeftClickPayload.TYPE, (payload, context) ->
-                context.server().execute(() ->
-                        TenRingsStateManager.handleRemoteLeftClick(context.player(), payload.targetEntityId())
-                )
-        );
+                context.server().execute(() -> TenRingsStateManager.handleRemoteLeftClick(context.player(), payload.targetEntityId())));
         ServerPlayNetworking.registerGlobalReceiver(GodModeTriggerPayload.TYPE, (payload, context) ->
-                context.server().execute(() ->
-                        TenRingsStateManager.tryActivateGodMode(context.player())
-                )
-        );
+                context.server().execute(() -> TenRingsStateManager.tryActivateGodMode(context.player())));
         ServerPlayNetworking.registerGlobalReceiver(FinalBarragePayload.TYPE, (payload, context) ->
-                context.server().execute(() ->
-                        TenRingsStateManager.tryTriggerFinalBarrage(context.player(), payload.targetEntityId())
-                )
-        );
+                context.server().execute(() -> TenRingsStateManager.tryTriggerFinalBarrage(context.player(), payload.targetEntityId())));
+        ServerPlayNetworking.registerGlobalReceiver(SlotActionPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> TenRingsStateManager.handleSlotAction(context.player(), payload.action(), payload.targetEntityId())));
     }
 
     public static void registerClient() {
         ClientPlayNetworking.registerGlobalReceiver(TenRingsStatePayload.TYPE, (payload, context) ->
-                context.client().execute(() -> ClientRingStateStore.update(payload))
-        );
+                context.client().execute(() -> ClientRingStateStore.update(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ImpactShakePayload.TYPE, (payload, context) ->
-                context.client().execute(() ->
-                        ScreenShakeManager.trigger(payload.x(), payload.y(), payload.z(), payload.intensity(), payload.durationTicks())
-                )
-        );
+                context.client().execute(() -> ScreenShakeManager.trigger(
+                        payload.x(), payload.y(), payload.z(), payload.intensity(), payload.durationTicks())));
         ClientPlayNetworking.registerGlobalReceiver(BarrageCagePayload.TYPE, (payload, context) ->
-                context.client().execute(() ->
-                        BarrageCageManager.addCage(payload.entityId(), payload.durationTicks())
-                )
-        );
+                context.client().execute(() -> BarrageCageManager.addCage(payload.entityId(), payload.durationTicks())));
+        ClientPlayNetworking.registerGlobalReceiver(GrappleStatePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientRingStateStore.updateGrapple(payload)));
     }
 
     public static void sendRingLeftClick(int targetEntityId) {
@@ -75,6 +64,12 @@ public final class ModNetworking {
     public static void sendFinalBarrage(int targetEntityId) {
         if (ClientPlayNetworking.canSend(FinalBarragePayload.TYPE)) {
             ClientPlayNetworking.send(new FinalBarragePayload(targetEntityId));
+        }
+    }
+
+    public static void sendSlotAction(int action, int targetEntityId) {
+        if (ClientPlayNetworking.canSend(SlotActionPayload.TYPE)) {
+            ClientPlayNetworking.send(new SlotActionPayload(action, targetEntityId));
         }
     }
 

@@ -34,6 +34,8 @@ public class LaunchedRingEntity extends Projectile {
     public static final int MODE_WIND_BURST = 1;
     public static final int MODE_FINAL_BARRAGE = 2;
 
+    public static final int ATTACK_TOTAL_LIFETIME_TICKS = 20; // Strict 1.0s per ring from launch time!
+
     private static final DustParticleOptions CYAN_ENERGY = new DustParticleOptions(0x3BE8FF, 1.35F);
     private static final DustParticleOptions BARRAGE_ENERGY = new DustParticleOptions(0x5CF2FF, 2.2F);
 
@@ -43,6 +45,8 @@ public class LaunchedRingEntity extends Projectile {
             SynchedEntityData.defineId(LaunchedRingEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> DATA_TARGET_ID =
             SynchedEntityData.defineId(LaunchedRingEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> DATA_FROM_RIGHT =
+            SynchedEntityData.defineId(LaunchedRingEntity.class, EntityDataSerializers.BOOLEAN);
 
     private int ageTicks = 0;
     private int returnTicks = 0;
@@ -58,11 +62,12 @@ public class LaunchedRingEntity extends Projectile {
         this.noPhysics = true;
     }
 
-    public LaunchedRingEntity(Level level, LivingEntity owner, int mode, int targetId) {
+    public LaunchedRingEntity(Level level, LivingEntity owner, int mode, int targetId, boolean fromRight) {
         this(ModEntities.LAUNCHED_RING, level);
         setOwner(owner);
         setMode(mode);
         setTargetId(targetId);
+        setFromRight(fromRight);
         this.returnCurveSign = owner.getRandom().nextBoolean() ? 1.0F : -1.0F;
         this.spawnPos = owner.getEyePosition().add(0.0D, -0.25D, 0.0D);
     }
@@ -72,6 +77,7 @@ public class LaunchedRingEntity extends Projectile {
         builder.define(DATA_MODE, MODE_ATTACK);
         builder.define(DATA_RETURNING, false);
         builder.define(DATA_TARGET_ID, -1);
+        builder.define(DATA_FROM_RIGHT, true);
     }
 
     public int getMode() {
@@ -96,6 +102,14 @@ public class LaunchedRingEntity extends Projectile {
 
     public void setTargetId(int targetId) {
         this.entityData.set(DATA_TARGET_ID, targetId);
+    }
+
+    public boolean isFromRight() {
+        return this.entityData.get(DATA_FROM_RIGHT);
+    }
+
+    public void setFromRight(boolean fromRight) {
+        this.entityData.set(DATA_FROM_RIGHT, fromRight);
     }
 
     public void configureLaunch(Vec3 start, Vec3 velocity, float yawDeg) {
@@ -145,7 +159,6 @@ public class LaunchedRingEntity extends Projectile {
     private void spawnClientTrail() {
         int mode = getMode();
         if (mode == MODE_WIND_BURST) {
-            // Silent cyan ring sparkle only — NO wind charge / gust particles
             level().addParticle(CYAN_ENERGY, getX(), getY(), getZ(), 0.0D, 0.02D, 0.0D);
             return;
         }
@@ -156,10 +169,8 @@ public class LaunchedRingEntity extends Projectile {
                 double ox = (random.nextDouble() - 0.5D) * 0.9D;
                 double oy = (random.nextDouble() - 0.5D) * 0.9D;
                 double oz = (random.nextDouble() - 0.5D) * 0.9D;
-                level().addParticle(ParticleTypes.END_ROD, getX() + ox, getY() + oy, getZ() + oz, 0.0D, 0.0D, 0.0D);
+                level().addParticle(BARRAGE_ENERGY, getX() + ox, getY() + oy, getZ() + oz, 0.0D, 0.0D, 0.0D);
             }
-        } else {
-            level().addParticle(ParticleTypes.ELECTRIC_SPARK, getX(), getY(), getZ(), 0.0D, 0.0D, 0.0D);
         }
     }
 
@@ -167,13 +178,12 @@ public class LaunchedRingEntity extends Projectile {
         Vec3 pos = position();
         Vec3 vel = getDeltaMovement();
 
-        // Subtle homing toward designated target while flying
         Entity lockedTarget = getTargetId() >= 0 ? level.getEntity(getTargetId()) : null;
         if (lockedTarget instanceof LivingEntity living && living.isAlive()) {
             Vec3 toTarget = living.getBoundingBox().getCenter().subtract(pos);
             if (toTarget.lengthSqr() > 0.04D) {
                 Vec3 desired = toTarget.normalize().scale(vel.length());
-                vel = vel.lerp(desired, 0.32D);
+                vel = vel.lerp(desired, 0.36D);
                 setDeltaMovement(vel);
             }
         }
@@ -184,9 +194,9 @@ public class LaunchedRingEntity extends Projectile {
                 this,
                 pos,
                 nextPos,
-                getBoundingBox().expandTowards(vel).inflate(0.65D),
+                getBoundingBox().expandTowards(vel).inflate(0.75D),
                 e -> e instanceof LivingEntity && e.isAlive() && !e.getUUID().equals(owner.getUUID()),
-                0.55F
+                0.65F
         );
 
         if (entityHit != null && entityHit.getEntity() instanceof LivingEntity target) {
@@ -212,7 +222,8 @@ public class LaunchedRingEntity extends Projectile {
         }
 
         setPos(nextPos);
-        if (pos.distanceToSqr(spawnPos) >= 38.0D * 38.0D || ageTicks >= 32) {
+        // Max outbound ~10 ticks (0.5s), leaving 10 ticks (0.5s) to return at exactly 1.0s!
+        if (pos.distanceToSqr(spawnPos) >= 36.0D * 36.0D || ageTicks >= 11) {
             beginReturn(owner, false);
         }
     }
@@ -232,7 +243,6 @@ public class LaunchedRingEntity extends Projectile {
         if (blockHit.getType() != HitResult.Type.MISS || ageTicks >= 4) {
             Vec3 hitPos = blockHit.getType() != HitResult.Type.MISS ? blockHit.getLocation() : nextPos;
             setPos(hitPos);
-            // Pure subtle cyan ring ripple — zero wind charge particle / sound!
             for (int i = 0; i < 16; i++) {
                 double ang = (Math.PI * 2.0D * i) / 16.0D;
                 level.sendParticles(CYAN_ENERGY,
@@ -320,7 +330,8 @@ public class LaunchedRingEntity extends Projectile {
         } else if (mode == MODE_FINAL_BARRAGE) {
             this.totalReturnTicks = Mth.clamp((int) Math.ceil(dist / 2.6D), 8, 22);
         } else {
-            this.totalReturnTicks = Mth.clamp((int) Math.ceil(dist / 2.2D), 6, 18);
+            // Ensure each thrown ring returns exactly ~1.0s (20 ticks) from launch time!
+            this.totalReturnTicks = Math.max(4, ATTACK_TOTAL_LIFETIME_TICKS - this.ageTicks);
         }
 
         Vec3 dir = ownerAnchor.subtract(this.returnStartPos);
@@ -350,8 +361,8 @@ public class LaunchedRingEntity extends Projectile {
         setPos(pos);
         setDeltaMovement(delta);
 
-        if (t >= 1.0D || pos.distanceToSqr(ownerAnchor) <= 1.25D || this.returnTicks > 36) {
-            TenRingsStateManager.onRingReturned(owner, mode);
+        if (t >= 1.0D || this.returnTicks >= this.totalReturnTicks) {
+            TenRingsStateManager.onRingReturned(owner, mode, isFromRight());
             discard();
         }
     }
@@ -376,6 +387,7 @@ public class LaunchedRingEntity extends Projectile {
         output.putInt("Mode", getMode());
         output.putBoolean("Returning", isReturning());
         output.putInt("AgeTicks", ageTicks);
+        output.putBoolean("FromRight", isFromRight());
     }
 
     @Override
@@ -384,5 +396,6 @@ public class LaunchedRingEntity extends Projectile {
         setMode(input.getIntOr("Mode", MODE_ATTACK));
         setReturning(input.getBooleanOr("Returning", false));
         this.ageTicks = input.getIntOr("AgeTicks", 0);
+        setFromRight(input.getBooleanOr("FromRight", true));
     }
 }

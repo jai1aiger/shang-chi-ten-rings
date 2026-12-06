@@ -1,11 +1,1 @@
-{
-  "type": "minecraft:crafting_shapeless",
-  "category": "equipment",
-  "ingredients": [
-    "shang_chi_ten_rings:ten_rings_left"
-  ],
-  "result": {
-    "id": "shang_chi_ten_rings:ten_rings_right",
-    "count": 1
-  }
-}
+{"type":"minecraft:crafting_shapeless","category":"equipment","ingredients":["shang_chi_ten_rings:ten_rings_left"],"result":{"id":"shang_chi_ten_rings:ten_rings_right","count":1}}

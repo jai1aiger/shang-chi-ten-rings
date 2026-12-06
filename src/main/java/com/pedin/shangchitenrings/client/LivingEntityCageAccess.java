@@ -9,5 +9,8 @@ public interface LivingEntityCageAccess {
     float shang_chi_ten_rings$getCageSpinAngle();
     void shang_chi_ten_rings$setCageSpinAngle(float angle);
 
+    int shang_chi_ten_rings$getEntityId();
+    void shang_chi_ten_rings$setEntityId(int id);
+
     ItemStackRenderState shang_chi_ten_rings$getCageRingState();
 }

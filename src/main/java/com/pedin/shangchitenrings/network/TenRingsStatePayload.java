@@ -16,9 +16,12 @@ public record TenRingsStatePayload(
         boolean awakened,
         int rightCountVisible,
         int leftCountVisible,
+        int totalAvailable,
         int slamTicksRemaining,
         int stanceTicksRemaining,
-        boolean godModeActive
+        boolean godModeActive,
+        boolean inTenSecGodWindow,
+        boolean stanceLeftHand
 ) implements CustomPacketPayload {
     public static final int MODE_HANDS = 0;
     public static final int MODE_DEFENSE_DOME = 1;
@@ -37,9 +40,12 @@ public record TenRingsStatePayload(
                     ByteBufCodecs.BOOL, TenRingsStatePayload::awakened,
                     ByteBufCodecs.VAR_INT, TenRingsStatePayload::rightCountVisible,
                     ByteBufCodecs.VAR_INT, TenRingsStatePayload::leftCountVisible,
+                    ByteBufCodecs.VAR_INT, TenRingsStatePayload::totalAvailable,
                     ByteBufCodecs.VAR_INT, TenRingsStatePayload::slamTicksRemaining,
                     ByteBufCodecs.VAR_INT, TenRingsStatePayload::stanceTicksRemaining,
                     ByteBufCodecs.BOOL, TenRingsStatePayload::godModeActive,
+                    ByteBufCodecs.BOOL, TenRingsStatePayload::inTenSecGodWindow,
+                    ByteBufCodecs.BOOL, TenRingsStatePayload::stanceLeftHand,
                     TenRingsStatePayload::new
             );
 

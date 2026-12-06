@@ -1,6 +1,1 @@
-{
-  "model": {
-    "type": "minecraft:model",
-    "model": "shang_chi_ten_rings:item/ten_ring_single"
-  }
-}
+{"model":{"type":"minecraft:model","model":"shang_chi_ten_rings:item/ten_ring_single"}}

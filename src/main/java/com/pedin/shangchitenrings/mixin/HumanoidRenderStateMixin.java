@@ -27,10 +27,10 @@ public class HumanoidRenderStateMixin implements TenRingsAvatarRenderStateAccess
     private float stanceAgeTicks = -1.0F;
 
     @Unique
-    private float animTick = 0.0F;
+    private boolean stanceLeftHand = false;
 
     @Unique
-    private final ItemStackRenderState singleRingState = new ItemStackRenderState();
+    private float animTick = 0.0F;
 
     @Unique
     private final ItemStackRenderState rightForearmState = new ItemStackRenderState();
@@ -99,6 +99,16 @@ public class HumanoidRenderStateMixin implements TenRingsAvatarRenderStateAccess
     }
 
     @Override
+    public boolean shang_chi_ten_rings$isStanceLeftHand() {
+        return stanceLeftHand;
+    }
+
+    @Override
+    public void shang_chi_ten_rings$setStanceLeftHand(boolean left) {
+        this.stanceLeftHand = left;
+    }
+
+    @Override
     public float shang_chi_ten_rings$getAnimTick() {
         return animTick;
     }
@@ -106,11 +116,6 @@ public class HumanoidRenderStateMixin implements TenRingsAvatarRenderStateAccess
     @Override
     public void shang_chi_ten_rings$setAnimTick(float tick) {
         this.animTick = tick;
-    }
-
-    @Override
-    public ItemStackRenderState shang_chi_ten_rings$getSingleRingState() {
-        return singleRingState;
     }
 
     @Override

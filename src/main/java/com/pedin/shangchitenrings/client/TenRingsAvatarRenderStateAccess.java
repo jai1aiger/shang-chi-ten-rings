@@ -21,10 +21,12 @@ public interface TenRingsAvatarRenderStateAccess {
     float shang_chi_ten_rings$getStanceAgeTicks();
     void shang_chi_ten_rings$setStanceAgeTicks(float ticks);
 
+    boolean shang_chi_ten_rings$isStanceLeftHand();
+    void shang_chi_ten_rings$setStanceLeftHand(boolean left);
+
     float shang_chi_ten_rings$getAnimTick();
     void shang_chi_ten_rings$setAnimTick(float tick);
 
-    ItemStackRenderState shang_chi_ten_rings$getSingleRingState();
     ItemStackRenderState shang_chi_ten_rings$getRightForearmState();
     ItemStackRenderState shang_chi_ten_rings$getLeftForearmState();
 }

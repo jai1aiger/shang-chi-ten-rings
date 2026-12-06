@@ -63,24 +63,14 @@ public abstract class AvatarRendererMixin<AvatarlikeEntity extends Avatar & Clie
         access.shang_chi_ten_rings$setLeftCount(leftCount);
         access.shang_chi_ten_rings$setSlamAgeTicks(entry.slamAgeTicks());
         access.shang_chi_ten_rings$setStanceAgeTicks(entry.stanceTicksRemaining() > 0 ? (12.0F - entry.stanceTicksRemaining()) : -1.0F);
+        access.shang_chi_ten_rings$setStanceLeftHand(entry.stanceLeftHand());
         access.shang_chi_ten_rings$setAnimTick(entity.tickCount + partialTick);
 
         var resolver = Minecraft.getInstance().getItemModelResolver();
-        if (mode != TenRingsStatePayload.MODE_HANDS && mode != TenRingsStatePayload.MODE_BARRAGE_OUT && localAwakened) {
-            resolver.updateForNonLiving(
-                    access.shang_chi_ten_rings$getSingleRingState(),
-                    TenRingsClientUtil.getSingleRingStack(),
-                    ItemDisplayContext.FIXED,
-                    entity
-            );
-        } else {
-            access.shang_chi_ten_rings$getSingleRingState().clear();
-        }
-
         if (rightCount > 0) {
             resolver.updateForNonLiving(
                     access.shang_chi_ten_rings$getRightForearmState(),
-                    TenRingsClientUtil.getRightForearmStack(),
+                    TenRingsClientUtil.getRightForearmStack(rightCount),
                     ItemDisplayContext.FIXED,
                     entity
             );
@@ -91,7 +81,7 @@ public abstract class AvatarRendererMixin<AvatarlikeEntity extends Avatar & Clie
         if (leftCount > 0) {
             resolver.updateForNonLiving(
                     access.shang_chi_ten_rings$getLeftForearmState(),
-                    TenRingsClientUtil.getLeftForearmStack(),
+                    TenRingsClientUtil.getLeftForearmStack(leftCount),
                     ItemDisplayContext.FIXED,
                     entity
             );

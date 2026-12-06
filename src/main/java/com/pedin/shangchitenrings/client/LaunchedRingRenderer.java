@@ -30,7 +30,7 @@ public class LaunchedRingRenderer extends EntityRenderer<LaunchedRingEntity, Lau
         super.extractRenderState(entity, state, partialTick);
         state.mode = entity.getMode();
         state.yRot = entity.getYRot(partialTick);
-        state.spinDeg = ((entity.tickCount + partialTick) * (state.mode == LaunchedRingEntity.MODE_FINAL_BARRAGE ? 42.0F : 34.0F)) % 360.0F;
+        state.spinDeg = ((entity.tickCount + partialTick) * (state.mode == LaunchedRingEntity.MODE_FINAL_BARRAGE ? 42.0F : 36.0F)) % 360.0F;
         this.itemModelResolver.updateForNonLiving(
                 state.ringState,
                 TenRingsClientUtil.getSingleRingStack(),
@@ -54,29 +54,27 @@ public class LaunchedRingRenderer extends EntityRenderer<LaunchedRingEntity, Lau
         poseStack.mulPose(Axis.YP.rotationDegrees(-state.yRot));
 
         if (state.mode == LaunchedRingEntity.MODE_FINAL_BARRAGE) {
-            // Render all 10 vertical/tilted supersonic rings flying together in tight spiral formation
             for (int i = 0; i < 10; i++) {
                 poseStack.pushPose();
                 float a = (float) ((Math.PI * 2.0D * i) / 10.0D + Math.toRadians(state.spinDeg * 0.65F));
                 float r = 0.28F;
                 float depthOffset = (i - 4.5F) * 0.14F;
                 poseStack.translate(Mth.cos(a) * r, Mth.sin(a) * r, depthOffset);
-                poseStack.mulPose(Axis.XP.rotationDegrees(90.0F + Mth.sin(a) * 14.0F));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(90.0F));
                 poseStack.mulPose(Axis.YP.rotationDegrees(state.spinDeg + i * 36.0F));
                 poseStack.scale(0.95F, 0.95F, 0.95F);
                 state.ringState.submit(poseStack, collector, 0x00F000F0, OverlayTexture.NO_OVERLAY, state.outlineColor);
                 poseStack.popPose();
             }
         } else if (state.mode == LaunchedRingEntity.MODE_WIND_BURST) {
-            // Horizontal slam ring downward into ground
             poseStack.mulPose(Axis.YP.rotationDegrees(state.spinDeg));
-            poseStack.scale(1.30F, 1.30F, 1.30F);
+            poseStack.scale(1.20F, 1.20F, 1.20F);
             state.ringState.submit(poseStack, collector, 0x00F000F0, OverlayTexture.NO_OVERLAY, state.outlineColor);
         } else {
-            // Long-range thrown ring slicing horizontally with crisp aerodynamic roll
-            poseStack.mulPose(Axis.ZP.rotationDegrees(10.0F * Mth.sin((float) Math.toRadians(state.spinDeg * 0.5F))));
+            // Left-Click thrown rings travel oriented VERTICALLY (standing edge-on wheel spin, NOT flat horizontal disc)
+            poseStack.mulPose(Axis.ZP.rotationDegrees(90.0F));
             poseStack.mulPose(Axis.YP.rotationDegrees(state.spinDeg));
-            poseStack.scale(1.10F, 1.10F, 1.10F);
+            poseStack.scale(1.08F, 1.08F, 1.08F);
             state.ringState.submit(poseStack, collector, 0x00F000F0, OverlayTexture.NO_OVERLAY, state.outlineColor);
         }
 
